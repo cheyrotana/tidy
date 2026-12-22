@@ -27,6 +27,7 @@ import {
   sandboxNotes,
   sandboxTrash
 } from './devCapture'
+import { record } from './devRecord'
 
 let window: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -248,6 +249,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     createWindow(!hidden)
     if (window) void capture(window, tidy)
     if (window) void endToEnd(window, tidy, () => !!tray && !tray.isDestroyed())
+    if (window) void record(window, tidy)
 
     app.on('will-quit', () => globalShortcut.unregisterAll())
     app.on('before-quit', () => {
