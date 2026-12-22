@@ -1,0 +1,159 @@
+@import 'tailwindcss';
+
+/*
+ * Tidy's look: a desk with real manila folders and paper.
+ * Desk = the window. Paper = lists you read and tick. Manila = folders and the main button.
+ * Typewriter (Courier Prime) for labels, handwriting (Caveat) for counts and notes, Inter for the rest.
+ */
+@theme {
+  --font-sans: 'Inter Variable', 'Noto Sans Khmer', system-ui, sans-serif;
+  --font-type: 'Courier Prime', 'Courier New', monospace;
+  --font-hand: 'Caveat', cursive;
+
+  --color-desk: #2e3a40;
+  --color-desk-deep: #263136;
+  --color-desk-raise: #3a4950;
+  --color-desk-ink: #e9eef1;
+  --color-desk-muted: #aeb9c0;
+  --color-desk-line: #46555c;
+
+  --color-manila: #f3d892;
+  --color-manila-mid: #e8c574;
+  --color-manila-dark: #d4ad62;
+
+  --color-paper: #e2d8c2;
+  --color-paper-line: #cfc2a6;
+  --color-paper-dash: #b3a586;
+  --color-paper-rule: #d2c7ae;
+  --color-ink: #2b2416;
+  --color-ink-muted: #6d6250;
+  --color-pen: #2b56a8;
+  --color-pen-strong: #1d3f80;
+  --color-stamp: #b0362a;
+  --color-go: #7fd88a;
+  --color-steel: #a3acb4;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  @apply bg-desk text-desk-ink text-sm leading-normal antialiased select-none;
+  background-image: radial-gradient(ellipse at 28% 18%, #3a4950 0, #2e3a40 58%, #263136 100%);
+  background-attachment: fixed;
+}
+
+input,
+textarea,
+.selectable {
+  @apply select-text;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-manila);
+  outline-offset: 2px;
+}
+.on-paper :focus-visible {
+  outline-color: var(--color-pen);
+}
+
+/* The window's top strip is where it is dragged from. */
+.drag {
+  -webkit-app-region: drag;
+}
+.drag button,
+.drag a,
+.drag input {
+  -webkit-app-region: no-drag;
+}
+
+/* A sheet of paper. */
+.paper {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  border-radius: 2px;
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.25),
+    0 10px 22px rgb(0 0 0 / 0.3);
+}
+.ruled {
+  background-image: repeating-linear-gradient(
+    transparent 0 25px,
+    var(--color-paper-rule) 25px 26px
+  );
+}
+
+/* A manila folder, drawn: tab, back, two sheets, front flap. */
+.folder {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 196 / 150;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.folder:hover,
+.folder[aria-current='true'] {
+  transform: translateY(-5px);
+}
+.folder > .tab {
+  position: absolute;
+  top: 0;
+  width: 39%;
+  height: 15%;
+  border-radius: 8px 8px 0 0;
+  background: var(--back, var(--color-manila-dark));
+}
+.folder > .back {
+  position: absolute;
+  inset: 11% 0 0 0;
+  border-radius: 3px 8px 6px 6px;
+  background: var(--back, var(--color-manila-dark));
+}
+.folder > .sheet {
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  top: 16%;
+  height: 47%;
+  border-radius: 2px;
+  background: repeating-linear-gradient(#ece4d2 0 9px, #d6ccb6 9px 10px);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+}
+.folder > .front {
+  position: absolute;
+  inset: 28% 0 0 0;
+  border-radius: 4px 4px 7px 7px;
+  background: var(--front, linear-gradient(#f5dc9c, #e8c574));
+  box-shadow:
+    0 12px 20px rgb(0 0 0 / 0.38),
+    inset 0 1px 0 rgb(255 255 255 / 0.55);
+}
+.folder > .label {
+  position: absolute;
+  left: 7%;
+  right: 18%;
+  top: 41%;
+  padding: 6px 10px 5px;
+  background: #efe7d5;
+  border-radius: 2px;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.15);
+}
+.folder.empty > .back,
+.folder.empty > .tab {
+  background: transparent;
+  border: 2px dashed var(--color-desk-line);
+}
+.folder.empty > .front {
+  background: transparent;
+  border: 2px dashed var(--color-desk-line);
+  box-shadow: none;
+}
