@@ -1,0 +1,127 @@
+import { execFile } from 'node:child_process'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+export const SCANNABLE = new Set(['png', 'jpg', 'jpeg', 'bmp', 'tif', 'tiff', 'gif'])
+
+const SCRIPT =
+  String.raw`param([string]$List)
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null = [Windows.Storage.StorageFile, Windows.Storage, ContentType = WindowsRuntime]
+$null = [Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType = WindowsRuntime]
+$null = [Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics, ContentType = WindowsRuntime]
+$null = [Windows.Data.Pdf.PdfDocument, Windows.Data.Pdf, ContentType = WindowsRuntime]
+$null = [Windows.Storage.Streams.InMemoryRandomAccessStream, Windows.Storage.Streams, ContentType = WindowsRuntime]
+$asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation` +
+  '`' +
+  String.raw`1' } | Select-Object -First 1
+$asAction = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.GetParameters().Count -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncAction' } | Select-Object -First 1
+function Await($op, [Type]$type) { $t = $asTask.MakeGenericMethod($type).Invoke($null, @($op)); $t.Wait(-1) | Out-Null; $t.Result }
+function AwaitAction($op) { $t = $asAction.Invoke($null, @($op)); $t.Wait(-1) | Out-Null }
+$engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+$out = @{}
+foreach ($path in (Get-Content -LiteralPath $List -Encoding UTF8)) {
+  try {
+    $file = Await ([Windows.Storage.StorageFile]::GetFileFromPathAsync($path)) ([Windows.Storage.StorageFile])
+    $streams = @()
+    if ($path.ToLower().EndsWith('.pdf')) {
+      $pdf = Await ([Windows.Data.Pdf.PdfDocument]::LoadFromFileAsync($file)) ([Windows.Data.Pdf.PdfDocument])
+      for ($i = 0; $i -lt [Math]::Min($pdf.PageCount, 2); $i++) {
+        $s = New-Object Windows.Storage.Streams.InMemoryRandomAccessStream
+        AwaitAction ($pdf.GetPage($i).RenderToStreamAsync($s))
+        $streams += $s
+      }
+    } else {
+      $streams += Await ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+    }
+    $text = ''
+    foreach ($s in $streams) {
+      $dec = Await ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($s)) ([Windows.Graphics.Imaging.BitmapDecoder])
+      $bmp = Await ($dec.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+      $res = Await ($engine.RecognizeAsync($bmp)) ([Windows.Media.Ocr.OcrResult])
+      $text += ($res.Lines | ForEach-Object { $_.Text }) -join "` +
+  '`' +
+  String.raw`n"
+      $text += "` +
+  '`' +
+  String.raw`n"
+    }
+    $out[$path] = $text
+  } catch { $out[$path] = '' }
+}
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+$out | ConvertTo-Json -Compress
+`
+
+let enabled = process.platform === 'win32'
+let dir: string | null = null
+let queue: { file: string; done: (text: string) => void }[] = []
+let timer: NodeJS.Timeout | null = null
+let running = Promise.resolve()
+
+export function setOcr(on: boolean): void {
+  enabled = on && process.platform === 'win32'
+}
+
+export const ocrOn = (): boolean => enabled
+
+export function ocr(file: string): Promise<string> {
+  if (!enabled) return Promise.resolve('')
+  return new Promise((done) => {
+    queue.push({ file, done })
+    if (queue.length >= 20) flush()
+    else if (!timer) timer = setTimeout(flush, 80)
+  })
+}
+
+function flush(): void {
+  if (timer) clearTimeout(timer)
+  timer = null
+  const batch = queue
+  queue = []
+  if (!batch.length) return
+  running = running.then(() => run(batch))
+}
+
+function run(batch: { file: string; done: (text: string) => void }[]): Promise<void> {
+  return new Promise((resolve) => {
+    try {
+      dir ??= mkdtempSync(path.join(os.tmpdir(), 'tidy-ocr-'))
+      const script = path.join(dir, 'ocr.ps1')
+      const list = path.join(dir, `list-${Date.now()}.txt`)
+      writeFileSync(script, '\ufeff' + SCRIPT, 'utf8')
+      writeFileSync(list, '\ufeff' + batch.map((b) => b.file).join('\r\n'), 'utf8')
+      execFile(
+        'powershell.exe',
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-ExecutionPolicy',
+          'Bypass',
+          '-File',
+          script,
+          '-List',
+          list
+        ],
+        { windowsHide: true, timeout: 20_000 + batch.length * 8_000, maxBuffer: 32 * 1024 * 1024 },
+        (error, stdout) => {
+          let out: Record<string, string> = {}
+          if (!error) {
+            try {
+              out = JSON.parse(stdout.trim() || '{}') as Record<string, string>
+            } catch {
+              out = {}
+            }
+          }
+          for (const b of batch) b.done(out[b.file] ?? '')
+          resolve()
+        }
+      )
+    } catch {
+      for (const b of batch) b.done('')
+      resolve()
+    }
+  })
+}
