@@ -1,0 +1,262 @@
+import {
+  app,
+  BrowserWindow,
+  dialog,
+  globalShortcut,
+  ipcMain,
+  Menu,
+  nativeImage,
+  Notification,
+  shell,
+  Tray
+} from 'electron'
+import { existsSync, statSync } from 'node:fs'
+import { dirname, join, resolve, sep } from 'node:path'
+import { electronApp, is, optimizer } from '@electron-toolkit/utils'
+import icon from '../../resources/icon.png?asset'
+import trayIcon from '../../resources/tray.png?asset'
+import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
+import type { DriveProgress, Plan, Rule, Settings } from '../shared/types'
+import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
+import { Tidy } from './engine/tidy'
+import {
+  capture,
+  endToEnd,
+  sandbox,
+  sandboxFolders,
+  sandboxNotes,
+  sandboxTrash
+} from './devCapture'
+
+let window: BrowserWindow | null = null
+let tray: Tray | null = null
+let quitting = false
+
+function showWindow(screen?: Screen): void {
+  if (!window) createWindow()
+  const w = window!
+  if (w.isMinimized()) w.restore()
+  w.show()
+  w.focus()
+  if (screen) {
+    const send = (): void => w.webContents.send(EVENTS.navigate, screen)
+    if (w.webContents.isLoading()) w.webContents.once('did-finish-load', send)
+    else send()
+  }
+}
+
+function createWindow(show = true): void {
+  window = new BrowserWindow({
+    width: 1080,
+    height: 720,
+    minWidth: 820,
+    minHeight: 540,
+    title: 'Tidy',
+    show: false,
+    autoHideMenuBar: true,
+    icon,
+    // The desk runs up under the window buttons, so the whole window is one surface.
+    backgroundColor: '#2e3a40',
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin'
+      ? {}
+      : { titleBarOverlay: { color: '#2e3a40', symbolColor: '#e9eef1', height: 44 } }),
+    webPreferences: {
+      preload: join(__dirname, '../preload/index.js'),
+      sandbox: false,
+      contextIsolation: true
+    }
+  })
+  if (show) window.on('ready-to-show', () => window?.show())
+  // Closing the window keeps Tidy running in the tray; Quit is in the tray menu.
+  window.on('close', (e) => {
+    if (!quitting) {
+      e.preventDefault()
+      window?.hide()
+    }
+  })
+  window.on('closed', () => (window = null))
+  window.webContents.setWindowOpenHandler(({ url }) => {
+    void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  if (is.dev && process.env['ELECTRON_RENDERER_URL']) {
+    void window.loadURL(process.env['ELECTRON_RENDERER_URL'])
+  } else {
+    void window.loadFile(join(__dirname, '../renderer/index.html'))
+  }
+}
+
+function knownFolders(): KnownFolders {
+  if (sandbox) return sandboxFolders(sandbox)
+  const get = (name: Parameters<typeof app.getPath>[0]): string => app.getPath(name)
+  return {
+    home: get('home'),
+    downloads: get('downloads'),
+    desktop: get('desktop'),
+    documents: get('documents'),
+    pictures: get('pictures'),
+    videos: get('videos'),
+    music: get('music')
+  }
+}
+
+function buildTrayMenu(tidy: Tidy): void {
+  if (!tray) return
+  const s = tidy.settings
+  const inbox = tidy.status().inbox
+  tray.setToolTip(s.paused ? 'Tidy (paused)' : 'Tidy is keeping your folders tidy')
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Open Tidy', click: () => showWindow('home') },
+      { label: 'Tidy now…', click: () => showWindow('preview') },
+      ...(inbox ? [{ label: `Review inbox (${inbox})`, click: () => showWindow('inbox') }] : []),
+      { type: 'separator' },
+      {
+        label: s.paused ? 'Resume' : 'Pause',
+        click: () => void tidy.saveSettings({ ...tidy.settings, paused: !tidy.settings.paused })
+      },
+      { type: 'separator' },
+      {
+        label: 'Quit Tidy',
+        click: () => {
+          quitting = true
+          app.quit()
+        }
+      }
+    ])
+  )
+}
+
+function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
+  const handle = <A extends unknown[]>(channel: string, fn: (...args: A) => unknown): void => {
+    ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
+  }
+  handle(CHANNELS.getSettings, () => tidy.settings)
+  handle(CHANNELS.saveSettings, async (next: Settings) => {
+    const saved = await tidy.saveSettings(next)
+    setupDone.value = true
+    return saved
+  })
+  handle(CHANNELS.status, () => tidy.status())
+  handle(CHANNELS.activity, (limit?: number) => tidy.store.entries(limit ?? 200))
+  handle(CHANNELS.undo, (id: string) => tidy.undo(id))
+  handle(CHANNELS.undoBatch, (batch: string) => tidy.undoBatch(batch))
+  handle(CHANNELS.refile, (id: string, folder: string) => tidy.refile(id, folder))
+  handle(CHANNELS.preview, () => tidy.preview())
+  handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans))
+  handle(CHANNELS.inbox, () => tidy.inbox())
+  handle(CHANNELS.shelves, () => tidy.shelves())
+  handle(CHANNELS.dismissInbox, (paths: string[]) => tidy.dismiss(paths))
+  handle(
+    CHANNELS.testRule,
+    (name: string, folder: string, sizeMB: number, ageDays: number, rules?: Rule[]) =>
+      tidy.testRule(name, folder, sizeMB, ageDays, rules)
+  )
+  // The demo's Recycle Bin is a folder that is wiped on the next run: real files stay out.
+  const demoOnly = (root: string): void => {
+    const inside = (resolve(root) + sep)
+      .toLowerCase()
+      .startsWith((resolve(sandbox ?? '') + sep).toLowerCase())
+    if (sandbox && !inside) {
+      throw new Error(
+        'This is the demo, so it only works on folders inside the demo. To use a real drive, open Tidy itself (npm run dev).'
+      )
+    }
+  }
+  const progress = (p: DriveProgress): void => window?.webContents.send(EVENTS.driveProgress, p)
+  handle(CHANNELS.scanDrive, (root: string) => {
+    demoOnly(root)
+    return tidy.scanDrive(root, progress)
+  })
+  handle(CHANNELS.scanSpace, (root: string | null) => {
+    if (root) demoOnly(root)
+    return tidy.scanSpace(root, progress)
+  })
+  handle(CHANNELS.removeFolders, (paths: string[]) => tidy.removeFolders(paths))
+  handle(CHANNELS.search, (query: string) => tidy.find(query))
+  handle(CHANNELS.openFile, async (p: string) => {
+    if (!existsSync(p)) throw new Error('That file is no longer there.')
+    const failed = await shell.openPath(p)
+    if (failed) throw new Error(failed)
+  })
+  handle(CHANNELS.pickFolder, async () => {
+    // The end-to-end check cannot click a system dialog.
+    if (sandbox && process.env['TIDY_PICK']) return process.env['TIDY_PICK']
+    const r = await dialog.showOpenDialog(window!, {
+      title: 'Choose a folder for Tidy to watch',
+      properties: ['openDirectory']
+    })
+    return r.canceled ? null : r.filePaths[0]
+  })
+  // A folder opens; a file is shown selected in its folder.
+  handle(CHANNELS.showInFolder, (p: string) => {
+    if (!existsSync(p)) return void shell.openPath(dirname(p))
+    if (statSync(p).isDirectory()) return void shell.openPath(p)
+    shell.showItemInFolder(p)
+  })
+  handle(CHANNELS.knownFolders, () => ({ folders: knownFolders(), tokens: TEMPLATE_TOKENS }))
+  handle(CHANNELS.setupDone, () => setupDone.value)
+}
+
+if (sandbox) app.setPath('userData', join(sandbox, 'data'))
+
+if (!sandbox && !app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.on('second-instance', () => showWindow())
+
+  app.whenReady().then(() => {
+    electronApp.setAppUserModelId('com.cheyrotana.tidy')
+    app.on('browser-window-created', (_, w) => optimizer.watchWindowShortcuts(w))
+
+    const tidy = new Tidy({
+      known: knownFolders(),
+      dataDir: sandbox ? join(sandbox, 'data') : app.getPath('userData'),
+      trash: sandbox ? (p) => sandboxTrash(sandbox!, p) : (p) => shell.trashItem(p),
+      notify: (title, body) => {
+        if (sandbox) sandboxNotes.push(`${title}: ${body}`)
+        if (!Notification.isSupported()) return
+        const n = new Notification({ title, body, icon, silent: true })
+        n.on('click', () => showWindow('home'))
+        n.show()
+      },
+      changed: () => {
+        window?.webContents.send(EVENTS.changed)
+        buildTrayMenu(tidy)
+      },
+      setRunAtLogin: (on) => {
+        // Only the installed app registers itself; `npm run dev` must not.
+        if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] })
+      }
+    })
+
+    // Nothing is touched until the user has seen the welcome screen once.
+    const setupDone = { value: !tidy.store.firstRun }
+    if (!setupDone.value) tidy.store.settings = { ...tidy.store.settings, paused: true }
+
+    registerIpc(tidy, setupDone)
+    tidy.start()
+
+    globalShortcut.register('CommandOrControl+Alt+F', () => showWindow('search'))
+
+    tray = new Tray(nativeImage.createFromPath(trayIcon))
+    tray.on('click', () => showWindow())
+    buildTrayMenu(tidy)
+
+    const hidden = process.argv.includes('--hidden') && setupDone.value
+    createWindow(!hidden)
+    if (window) void capture(window, tidy)
+    if (window) void endToEnd(window, tidy, () => !!tray && !tray.isDestroyed())
+
+    app.on('will-quit', () => globalShortcut.unregisterAll())
+    app.on('before-quit', () => {
+      quitting = true
+      void tidy.stop()
+    })
+    app.on('activate', () => showWindow())
+  })
+
+  // Tidy lives in the tray: closing every window does not quit it.
+  app.on('window-all-closed', () => {})
+}

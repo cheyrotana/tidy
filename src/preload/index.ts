@@ -1,0 +1,43 @@
+import { contextBridge, ipcRenderer } from 'electron'
+import { CHANNELS, EVENTS } from '../shared/ipc'
+import type { TidyApi } from '../shared/types'
+
+const listen =
+  (channel: string) =>
+  <T extends unknown[]>(listener: (...args: T) => void): (() => void) => {
+    const handler = (_: unknown, ...args: unknown[]): void => listener(...(args as T))
+    ipcRenderer.on(channel, handler)
+    return () => ipcRenderer.removeListener(channel, handler)
+  }
+
+// The only things the window can ask the main process to do.
+const api: TidyApi = {
+  getSettings: () => ipcRenderer.invoke(CHANNELS.getSettings),
+  saveSettings: (settings) => ipcRenderer.invoke(CHANNELS.saveSettings, settings),
+  status: () => ipcRenderer.invoke(CHANNELS.status),
+  activity: (limit) => ipcRenderer.invoke(CHANNELS.activity, limit),
+  undo: (id) => ipcRenderer.invoke(CHANNELS.undo, id),
+  undoBatch: (batch) => ipcRenderer.invoke(CHANNELS.undoBatch, batch),
+  refile: (id, folder) => ipcRenderer.invoke(CHANNELS.refile, id, folder),
+  preview: () => ipcRenderer.invoke(CHANNELS.preview),
+  apply: (plans) => ipcRenderer.invoke(CHANNELS.apply, plans),
+  inbox: () => ipcRenderer.invoke(CHANNELS.inbox),
+  shelves: () => ipcRenderer.invoke(CHANNELS.shelves),
+  dismissInbox: (paths) => ipcRenderer.invoke(CHANNELS.dismissInbox, paths),
+  testRule: (name, folder, sizeMB, ageDays, rules) =>
+    ipcRenderer.invoke(CHANNELS.testRule, name, folder, sizeMB, ageDays, rules),
+  pickFolder: () => ipcRenderer.invoke(CHANNELS.pickFolder),
+  scanDrive: (root) => ipcRenderer.invoke(CHANNELS.scanDrive, root),
+  scanSpace: (root) => ipcRenderer.invoke(CHANNELS.scanSpace, root),
+  search: (query) => ipcRenderer.invoke(CHANNELS.search, query),
+  openFile: (path) => ipcRenderer.invoke(CHANNELS.openFile, path),
+  removeFolders: (paths) => ipcRenderer.invoke(CHANNELS.removeFolders, paths),
+  showInFolder: (path) => ipcRenderer.invoke(CHANNELS.showInFolder, path),
+  knownFolders: () => ipcRenderer.invoke(CHANNELS.knownFolders),
+  setupDone: () => ipcRenderer.invoke(CHANNELS.setupDone),
+  onChange: listen(EVENTS.changed),
+  onNavigate: listen(EVENTS.navigate),
+  onDriveProgress: listen(EVENTS.driveProgress)
+}
+
+contextBridge.exposeInMainWorld('api', api)
