@@ -23,7 +23,8 @@ const BASE =
 
 const VARIANT: Record<Variant, string> = {
   primary: 'border-[#c9a356] bg-manila text-ink hover:bg-[#f8e3aa] disabled:hover:bg-manila',
-  secondary: 'border-[#bfb194] bg-[#ece3cf] text-ink hover:bg-[#f2eadb] disabled:hover:bg-[#ece3cf]',
+  secondary:
+    'border-[#bfb194] bg-[#ece3cf] text-ink hover:bg-[#f2eadb] disabled:hover:bg-[#ece3cf]',
   danger: 'border-[#e3b1a9] bg-[#fbeeeb] text-stamp hover:bg-[#f8dcd6] disabled:hover:bg-[#fbeeeb]'
 }
 
