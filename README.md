@@ -71,19 +71,6 @@ The installer is not signed, so Windows may show "Windows protected your PC". Fo
 
 **To uninstall:** open Windows **Settings › Apps › Installed apps**, find Tidy and choose **Uninstall**. Files Tidy has sorted stay where they are.
 
-## Install on a Mac
-
-Mac support is new and has not been tested on a real Mac yet. Build it on a Mac with Node.js 22.12 or newer:
-
-```bash
-npm ci
-npm run build:mac
-```
-
-Open the `.dmg` in `dist` (`arm64` for Apple Silicon, `x64` for Intel) and drag Tidy to Applications. The app is not signed by a registered developer, so macOS blocks it the first time. Allow it in **System Settings › Privacy & Security**.
-
-On a Mac, Tidy does not read text in photos and scanned PDFs, sorts into Documents until you choose another place, and uses the Trash. Shortcuts use `⌘` in place of `Ctrl`.
-
 ## How to use it
 
 ### First start
