@@ -439,6 +439,75 @@ export async function endToEnd(
       )
       check('arrow keys move it back', await eventually(() => savedOrder().join() === order.join()))
 
+      const rulesBefore = tidy.settings.rules
+      await js(`(async () => {
+        const s = await window.api.getSettings()
+        const extra = Array.from({ length: 24 }, (_, i) => ({ ...s.rules[0], id: 'long-' + i, name: 'Long ' + i }))
+        await window.api.saveSettings({ ...s, rules: [...extra, ...s.rules] })
+      })()`)
+      go('home')
+      await wait(600)
+      go('rules')
+      await wait(900)
+      const hold = (id: string, edge: 'top' | 'bottom', key = ''): Promise<string> =>
+        js<string>(`(async () => {
+          const pause = (ms) => new Promise((r) => setTimeout(r, ms))
+          const main = document.querySelector('main')
+          const row = [...document.querySelectorAll('main button')].find((b) => b.ariaLabel === 'Edit ${id}')
+          row.scrollIntoView({ block: 'center' })
+          await pause(100)
+          const mid = () => { const b = row.getBoundingClientRect(); return b.top + b.height / 2 }
+          const view = main.getBoundingClientRect()
+          const from = mid(), goal = ${edge === 'top'} ? view.top + 30 : view.bottom - 30
+          const before = main.scrollTop
+          const at = (type, y, on) => on.dispatchEvent(new PointerEvent(type, { bubbles: true, button: 0, clientY: y }))
+          at('pointerdown', from, row)
+          for (let i = 1; i <= 8; i++) { at('pointermove', from + ((goal - from) * i) / 8, window); await pause(16) }
+          await pause(250)
+          const during = main.scrollTop
+          const stuck = Math.abs(mid() - goal)
+          let last = -1
+          const until = Date.now() + 8000
+          while (last !== main.scrollTop && Date.now() < until) { last = main.scrollTop; await pause(120) }
+          if ('${key}') window.dispatchEvent(new KeyboardEvent('keydown', { key: '${key}' }))
+          at('pointerup', goal, window)
+          return JSON.stringify({ before, during, stuck, end: last, max: main.scrollHeight - main.clientHeight })
+        })()`)
+      const longOrder = savedOrder().join()
+      const down = JSON.parse(await hold('Long 0', 'bottom'))
+      check(
+        'dragging near the bottom scrolls a long list to its end',
+        down.during > down.before && down.end >= down.max - 2,
+        JSON.stringify(down)
+      )
+      check('the rule stays under the pointer while scrolling', down.stuck < 4, `${down.stuck}`)
+      check(
+        'a rule dropped after scrolling lands far down',
+        await eventually(() => savedOrder().indexOf('long-0') >= 20),
+        `${savedOrder().indexOf('long-0')}`
+      )
+      await wait(400)
+      const up = JSON.parse(await hold('Long 0', 'top'))
+      check(
+        'dragging near the top scrolls back up',
+        up.during < up.before && up.end === 0,
+        JSON.stringify(up)
+      )
+      await eventually(() => savedOrder().indexOf('long-0') <= 1)
+      check(
+        'and the rule comes back near the start',
+        savedOrder().indexOf('long-0') <= 1,
+        `${savedOrder().indexOf('long-0')}, was ${longOrder.split(',').indexOf('long-0')}`
+      )
+      await wait(400)
+      const kept = savedOrder().join()
+      await hold('Long 5', 'bottom', 'Escape')
+      await wait(1500)
+      check('Esc while dragging puts the rule back', savedOrder().join() === kept)
+      await js(
+        `(async () => { const s = await window.api.getSettings(); await window.api.saveSettings({ ...s, rules: ${JSON.stringify(rulesBefore)} }) })()`
+      )
+
       // Switch to "Ask me first" in Settings, then a new file waits.
       go('settings')
       await wait(800)
@@ -508,6 +577,8 @@ export async function endToEnd(
     make('Projects/App/package.json', '{}')
     make('Projects/App/README.pdf')
     make('Downloads/Networking Lab 3.txt', 'lab')
+    for (let i = 10; i < 32; i++) make(`Downloads/Networking Lab ${i}.txt`, `lab number ${i}`)
+    for (let i = 10; i < 30; i++) make(`Downloads/Networking lecture ${i}.txt`, `osi part ${i}`)
     process.env['TIDY_PICK'] = drive
     go('home')
     await wait(600)
@@ -550,7 +621,47 @@ export async function endToEnd(
       join(dirname(e2eReport), 'belt.png'),
       (await win.webContents.capturePage()).toPNG()
     )
-    await wait(2000)
+    const seen = JSON.parse(
+      await js<string>(`(async () => {
+        const out = []
+        const until = Date.now() + 12000
+        for (;;) {
+          const box = document.querySelector('[data-sorting=belt]')
+          if (!box || Date.now() > until) break
+          const [done, total] = box.querySelector('h2').textContent.replace(/[^0-9 ]/g, ' ').trim().split(/ +/).map(Number)
+          const bins = [...box.querySelectorAll('[data-bin]')].map((b) => [b.querySelector('span').textContent, Number(b.querySelector('b').textContent)])
+          const riding = [...box.querySelectorAll('[data-tile]')]
+            .filter((t) => t.style.opacity === '1')
+            .map((t) => new DOMMatrix(getComputedStyle(t).transform))
+            .filter((m) => Math.abs(m.f - 68) < 1)
+            .map((m) => m.e)
+            .sort((a, b) => a - b)
+          const gap = Math.min(...riding.slice(1).map((x, i) => x - riding[i]), 999)
+          out.push({ done, total, bins, gap })
+          await new Promise((r) => setTimeout(r, 60))
+        }
+        return JSON.stringify(out)
+      })()`)
+    ) as { done: number; total: number; bins: [string, number][]; gap: number }[]
+    const last = seen[seen.length - 1]
+    const beltLog = JSON.stringify({ frames: seen.length, first: seen[0], last })
+    check('the belt carries many files', last?.total >= 40 && last.bins.length >= 2, beltLog)
+    check(
+      'the belt count only goes up, to the full total',
+      seen.every((f, i) => !i || f.done >= seen[i - 1].done) && last?.done === last?.total,
+      beltLog
+    )
+    const closest = Math.min(...seen.map((f) => f.gap))
+    check('files on the belt never touch', closest > 48 && closest < 999, `${closest}`)
+    const onDisk = (name: string): number =>
+      readdirSync(join(drive, 'School', 'Y4', 'Networking', name)).filter((f) =>
+        /^Networking /.test(f)
+      ).length
+    check(
+      'each folder on the belt ends on what is really in it',
+      last?.bins.every(([name, n]) => onDisk(name) === n),
+      beltLog
+    )
     check(
       'lab filed into the existing Networking folder',
       existsSync(join(drive, 'School', 'Y4', 'Networking', 'Labs', 'Networking Lab 3.txt'))

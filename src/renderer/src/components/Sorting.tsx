@@ -8,7 +8,7 @@ import { KindArt } from './FileTile'
 export type Look = 'pile' | 'belt'
 
 const FOLDERS = 5
-const SAMPLE = 30
+const SAMPLE = { pile: 30, belt: 20 }
 const FLY_MS = 580
 const DROP_MS = 340
 const TILE = 48
@@ -55,7 +55,7 @@ export default function Sorting({
       return n < 0 ? shown.length : n
     }
     const labels = names.length > shown.length ? [...shown, 'Others'] : shown
-    const count = Math.min(SAMPLE, plans.length)
+    const count = Math.min(SAMPLE[look], plans.length)
     return {
       folders: labels.map((name, i) => ({
         name,
@@ -64,10 +64,14 @@ export default function Sorting({
       })),
       tiles: Array.from({ length: count }, (_, i) => {
         const p = plans[Math.floor((i * plans.length) / count)]
-        return { into: place(p), kind: categoryOf(p.file.name, splitName(p.file.name).ext) }
-      })
+        return {
+          into: place(p),
+          kind: categoryOf(p.file.name, splitName(p.file.name).ext),
+          turn: spot(i, 53.1)
+        }
+      }).sort((a, b) => a.turn - b.turn)
     }
-  }, [plans])
+  }, [plans, look])
   const [landed, setLanded] = useState<number[]>([])
 
   useEffect(() => {
@@ -97,7 +101,7 @@ export default function Sorting({
           easing: 'cubic-bezier(0.3, 1.3, 0.5, 1)'
         })
     })
-    const gap = Math.max(45, Math.min(170, 1200 / tiles.length))
+    const gap = Math.max(look === 'belt' ? 90 : 45, Math.min(170, 1200 / tiles.length))
     const flights: Promise<void>[] = []
     const send = async (i: number): Promise<void> => {
       const el = els[i]
@@ -118,7 +122,7 @@ export default function Sorting({
         )
         await pause(FLY_MS)
       } else {
-        const ride = (x + 70) * 1.3
+        const ride = (x + 70) * 1.1
         el.style.opacity = calm ? '0' : '1'
         play(el, [{ transform: at(-70, 68) }, { transform: at(x, 68) }], { duration: ride })
         await pause(ride)
