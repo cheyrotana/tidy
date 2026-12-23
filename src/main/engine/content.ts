@@ -74,7 +74,8 @@ export async function readText(filePath: string, ext: string): Promise<string> {
             .map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : ''))
             .join('') + '\n'
       }
-      if (text.replace(/\s/g, '').length < 30) return (await ocr(filePath)).slice(0, MAX_TEXT)
+      if (text.replace(/\s/g, '').length < 30)
+        return ((await ocr(filePath)) || text).slice(0, MAX_TEXT)
       return text.slice(0, MAX_TEXT)
     }
     const parts: Record<string, RegExp> = {

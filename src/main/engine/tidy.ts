@@ -84,7 +84,14 @@ export function unsafeFolder(folder: string, known: KnownFolders): string | null
   // App data is off limits, except the temp folder (nothing there depends on its layout).
   const appData =
     /[\\/]appdata([\\/]|$)/.test(lower) && !/[\\/]appdata[\\/]local[\\/]temp([\\/]|$)/.test(lower)
-  if (appData || /^\/(usr|bin|etc|system|library|var)(\/|$)/.test(lower)) {
+  // iCloud Drive and other cloud folders live inside a Mac's Library, but hold the user's own files.
+  const macLibrary =
+    /^\/users\/[^/]+\/library(\/|$)/.test(lower) &&
+    !/^\/users\/[^/]+\/library\/(mobile documents|cloudstorage)\/./.test(lower)
+  const macSystem =
+    /^\/(usr|bin|sbin|etc|opt|dev|private|system|library|applications|var)(\/|$)/.test(lower) ||
+    /^\/(users|volumes)$/.test(lower)
+  if (appData || macLibrary || macSystem) {
     return 'Tidy will not sort app or system folders.'
   }
   return null

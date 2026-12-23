@@ -251,9 +251,14 @@ describe('Tidy', () => {
     if (process.platform === 'win32') {
       const other = path.parse(known.home).root.toUpperCase().startsWith('C') ? 'D:\\' : 'C:\\'
       expect(unsafeFolder(other, known)).toBeNull()
+      expect(unsafeFolder('C:\\Windows\\System32', known)).toMatch(/system/)
+    } else {
+      for (const p of ['/System/x', '/Applications', '/private/var/x', '/Users/me/Library/Mail'])
+        expect(unsafeFolder(p, known)).toMatch(/system/)
+      expect(unsafeFolder('/Users/me/Library/CloudStorage/Drive', known)).toBeNull()
+      expect(unsafeFolder('/Volumes/USB', known)).toBeNull()
     }
     expect(unsafeFolder(known.home, known)).toMatch(/user folder/)
-    expect(unsafeFolder('C:\\Windows\\System32', known)).toMatch(/system/)
     expect(unsafeFolder(known.downloads, known)).toBeNull()
     const tidy = makeTidy()
     await expect(

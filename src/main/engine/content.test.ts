@@ -5,6 +5,7 @@ import { strToU8, zipSync } from 'fflate'
 import { afterAll, describe, expect, it } from 'vitest'
 import type { WordList } from '../../shared/types'
 import { betterName, classify, DEFAULT_TYPES, readText, unclearName } from './content'
+import { setOcr } from './ocr'
 
 const topics: WordList[] = [
   { name: 'Networking', keywords: ['network', 'tcp', 'osi', 'router', 'subnet'] },
@@ -93,6 +94,17 @@ describe('readText', () => {
     const p = path.join(dir, 'w5.pdf')
     writeFileSync(p, makePdf('Lecture 5: the OSI model and TCP'))
     expect(await readText(p, 'pdf')).toContain('OSI model')
+  })
+
+  it('keeps the text of a short PDF when pictures are not read', async () => {
+    const p = path.join(dir, 'short.pdf')
+    writeFileSync(p, makePdf('OSI model'))
+    setOcr(false)
+    try {
+      expect(await readText(p, 'pdf')).toContain('OSI model')
+    } finally {
+      setOcr(true)
+    }
   })
 
   it('reads Word and PowerPoint files', async () => {
