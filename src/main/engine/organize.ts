@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Category, FileInfo, Plan, WordList } from '../../shared/types'
-import { categoryOf, splitName } from './classify'
+import { categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
 import { trainer, wordsOf, type Words } from './similar'
 import { cleanName, safeSegment } from './template'

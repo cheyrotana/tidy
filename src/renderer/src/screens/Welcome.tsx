@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react'
-import type { Screen } from '../../../shared/ipc'
 import type { Settings } from '../../../shared/types'
-import { EyeIcon, FolderIcon, Logo } from '../components/icons'
-import { Button, Checkbox, Hand, Paper, Spinner, Sticky } from '../components/ui'
-import { errorText, pathParts, useKnown, BIN, isMac } from '../lib'
+import FolderStack from '../components/FolderStack'
+import { FolderGlyph } from '../components/FileTile'
+import { ArrowIcon } from '../components/icons'
+import { Notice, Panel, Spinner, Toggle } from '../components/ui'
+import { errorText, pathParts, useKnown } from '../lib'
 
-export default function Welcome({ onDone }: { onDone: (next: Screen) => void }): React.JSX.Element {
+const ROW =
+  'flex min-h-[54px] items-center gap-3.5 border-b border-line text-[15px] font-medium last:border-b-0'
+
+export default function Welcome({ onDone }: { onDone: () => void }): React.JSX.Element {
   const known = useKnown()?.folders ?? null
   const [settings, setSettings] = useState<Settings | null>(null)
   const [busy, setBusy] = useState(false)
@@ -15,13 +19,13 @@ export default function Welcome({ onDone }: { onDone: (next: Screen) => void }):
     void window.api.getSettings().then(setSettings)
   }, [])
 
-  const finish = async (next: Screen): Promise<void> => {
+  const finish = async (): Promise<void> => {
     if (!settings) return
     setBusy(true)
     setError(null)
     try {
       await window.api.saveSettings({ ...settings, paused: false })
-      onDone(next)
+      onDone()
     } catch (e) {
       setError(errorText(e))
       setBusy(false)
@@ -30,124 +34,83 @@ export default function Welcome({ onDone }: { onDone: (next: Screen) => void }):
 
   const anyFolder = settings?.folders.some((f) => f.enabled)
 
-  return (
-    <div className="flex h-full flex-col">
-      <div
-        className={`drag flex h-16 shrink-0 items-center gap-2.5 ${isMac ? 'pl-[92px]' : 'pl-9'} font-type text-[20px] font-bold text-manila`}
-      >
-        <Logo />
-        Tidy
-      </div>
-      <div className="flex min-h-0 flex-1 items-start justify-center overflow-y-auto px-8 pt-4 pb-10">
-        <div className="flex w-full max-w-[600px] flex-col gap-6">
-          {/* A typed letter, the first thing on the desk. */}
-          <Paper className="rotate-[-0.4deg] px-10 pt-8 pb-7">
-            <p className="m-0 font-type text-[13px] text-ink-muted">
-              {new Date().toLocaleDateString([], { day: 'numeric', month: 'long' }).toUpperCase()}
-            </p>
-            <h1 className="mt-3 mb-0 font-type text-[26px] font-bold">Welcome to Tidy.</h1>
-            <div className="mt-3 flex flex-col gap-2.5 font-type text-[15px] leading-relaxed">
-              <p className="m-0">
-                Pick any folder, and Tidy shows where each file in it would go (Invoices, PDFs,
-                Images and so on). Files move when you press Sort.
-              </p>
-              <p className="m-0">
-                Every move can be undone. Nothing is deleted for good, and nothing is ever written
-                over. Exact copies go to the {BIN}, so you can still get them back.
-              </p>
-            </div>
-            <Hand className="mt-4 block !text-[26px]">Tidy</Hand>
-          </Paper>
+  const setup = (patch: Partial<Settings>): void => setSettings((s) => (s ? { ...s, ...patch } : s))
 
-          <Paper className="px-7 py-5">
-            <h2 className="m-0 font-type text-[15px] font-bold uppercase">Your usual folders</h2>
-            {!settings ? (
-              <div className="py-4">
-                <Spinner />
-              </div>
-            ) : (
-              <ul className="m-0 mt-2 list-none p-0">
-                {settings.folders.map((f, i) => (
-                  <li key={f.path} className="border-b border-paper-line last:border-b-0">
-                    <label className="flex cursor-pointer items-center gap-3 py-3">
-                      <Checkbox
-                        label={f.path}
+  return (
+    <div className="flex h-full">
+      <div className="drag relative w-[44%] max-w-[540px] shrink-0 bg-side">
+        <FolderStack />
+        <div className="relative flex items-center gap-3 px-9 pt-9 font-title text-[26px] font-bold tracking-tight">
+          <FolderGlyph size={36} />
+          Tidy
+        </div>
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col">
+        <div className="drag h-11 shrink-0" />
+        <div className="min-h-0 flex-1 overflow-y-auto px-10 pb-11">
+          <div className="mx-auto flex min-h-full max-w-[440px] flex-col justify-center gap-5">
+            <h1 className="m-0 mb-2 font-title text-[42px] leading-none font-extrabold tracking-[-0.03em]">
+              Which folders get messy?
+            </h1>
+            {settings ? (
+              <>
+                <Panel className="px-5">
+                  {settings.folders.map((f, i) => (
+                    <div key={f.path} className={ROW}>
+                      <FolderGlyph />
+                      <span className="flex-1">{pathParts(f.path, known).join(' › ')}</span>
+                      <Toggle
                         checked={f.enabled}
+                        label={`Use ${f.path}`}
                         onChange={(v) =>
-                          setSettings({
-                            ...settings,
+                          setup({
                             folders: settings.folders.map((x, j) =>
                               j === i ? { ...x, enabled: v } : x
                             )
                           })
                         }
                       />
-                      <span className="min-w-0 flex-1">
-                        <span className="block font-type text-[15px] font-bold">
-                          {pathParts(f.path, known).join(' › ')}
-                        </span>
-                        <span className="block truncate text-[12px] text-ink-muted">{f.path}</span>
-                      </span>
-                    </label>
-                  </li>
-                ))}
-              </ul>
+                    </div>
+                  ))}
+                </Panel>
+                <Panel className="px-5">
+                  <div className={ROW}>
+                    <span className="flex-1">Sort new files automatically</span>
+                    <Toggle
+                      checked={settings.autoSort}
+                      label="Sort new files automatically"
+                      onChange={(v) => setup({ autoSort: v })}
+                    />
+                  </div>
+                  {settings.autoSort && (
+                    <div className={ROW}>
+                      <span className="flex-1">Ask me first</span>
+                      <Toggle
+                        checked={settings.mode === 'ask'}
+                        label="Ask me first"
+                        onChange={(v) => setup({ mode: v ? 'ask' : 'auto' })}
+                      />
+                    </div>
+                  )}
+                </Panel>
+              </>
+            ) : (
+              <Spinner />
             )}
-            <label className="mt-1 flex cursor-pointer items-center gap-3 border-t border-dashed border-paper-dash pt-3.5">
-              <Checkbox
-                label="Sort new files automatically"
-                checked={!!settings?.autoSort}
-                onChange={(v) => settings && setSettings({ ...settings, autoSort: v })}
-              />
-              <span>
-                <span className="block font-semibold">Sort new files automatically</span>
-                <span className="block text-[12.5px] text-ink-muted">
-                  New files in the folders ticked above are sorted as they arrive. Leave this off to
-                  sort only when you press Sort.
-                </span>
-              </span>
-            </label>
-            {settings?.autoSort && (
-              <label className="mt-3 flex cursor-pointer items-center gap-3">
-                <Checkbox
-                  label="Ask me before filing new files"
-                  checked={settings?.mode === 'ask'}
-                  onChange={(v) =>
-                    settings && setSettings({ ...settings, mode: v ? 'ask' : 'auto' })
-                  }
-                />
-                <span>
-                  <span className="block font-semibold">Ask me first</span>
-                  <span className="block text-[12.5px] text-ink-muted">
-                    New files wait in the in-tray until you say yes. You can change this later.
-                  </span>
-                </span>
-              </label>
-            )}
-          </Paper>
-
-          {error && <Sticky tone="pink">{error}</Sticky>}
-
-          <div className="flex items-center justify-end gap-2.5">
-            <Button
-              icon={<EyeIcon />}
-              disabled={!settings || busy}
-              onClick={() => void finish('preview')}
-            >
-              Show me what it would do first
-            </Button>
-            <Button
-              variant="primary"
-              icon={busy ? <Spinner /> : <FolderIcon />}
+            {error && <Notice tone="bad">{error}</Notice>}
+            <button
+              type="button"
+              aria-label="Start using Tidy"
               disabled={!settings || busy || (settings.autoSort && !anyFolder)}
-              onClick={() => void finish('home')}
+              onClick={() => void finish()}
+              className="group flex h-[58px] shrink-0 cursor-pointer items-center justify-between rounded-2xl bg-accent px-5 font-title text-[19px] font-bold text-ink transition-colors enabled:hover:bg-accent-hi disabled:cursor-default disabled:opacity-45"
             >
-              Start using Tidy
-            </Button>
+              Start
+              <span className="transition-transform group-enabled:group-hover:translate-x-1 [&_svg]:size-6">
+                {busy ? <Spinner /> : <ArrowIcon />}
+              </span>
+            </button>
           </div>
-          <p className="m-0 text-center text-[12.5px] text-desk-muted">
-            Files already in these folders are only touched when you press <b>Sort</b> yourself.
-          </p>
         </div>
       </div>
     </div>

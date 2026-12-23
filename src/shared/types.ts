@@ -105,6 +105,36 @@ export interface DriveProgress {
   folder?: string
 }
 
+export interface DriveSpace {
+  path: string
+  total: number
+  free: number
+}
+export interface SizeProgress {
+  root: string
+  files: number
+  bytes: number
+  folder: string
+}
+export interface SizeItem {
+  name: string
+  path: string
+  size: number
+  files: number
+  folder: boolean
+}
+export interface SizeLevel {
+  root: string
+  path: string
+  size: number
+  files: number
+  /** Folders Windows would not let Tidy look into. */
+  blocked: number
+  items: SizeItem[]
+  /** Everything too small to list. */
+  rest: { size: number; files: number }
+}
+
 /** What sorting a whole drive would do. */
 export interface DriveScan {
   root: string
@@ -205,7 +235,7 @@ export interface Status {
   apps: string[]
 }
 
-/** A folder Tidy files things into, as shown on the desk. */
+/** A folder Tidy files things into, as shown on Home. */
 export interface Shelf {
   path: string
   name: string
@@ -253,6 +283,11 @@ export interface TidyApi {
   ): Promise<RuleTestResult>
   pickFolder(): Promise<string | null>
   drives(): Promise<string[]>
+  driveSpace(): Promise<DriveSpace[]>
+  /** Add up everything on a drive. Only looks, never changes a file. */
+  scanSizes(root: string): Promise<SizeLevel>
+  stopSizes(): Promise<void>
+  openSize(folder: string): Promise<SizeLevel | null>
   search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
   openFile(path: string): Promise<void>
   /** Find space to free in the watched folders (root null) or in a drive or folder. */
@@ -275,4 +310,7 @@ export interface TidyApi {
   /** The tray menu asks for a screen ("Tidy now…" opens the preview). */
   onNavigate(listener: (screen: string) => void): () => void
   onDriveProgress(listener: (p: DriveProgress) => void): () => void
+  onSizeProgress(listener: (p: SizeProgress) => void): () => void
+  /** How many files of the running `apply` are finished. */
+  onSortProgress(listener: (done: number) => void): () => void
 }

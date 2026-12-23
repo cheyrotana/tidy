@@ -1,4 +1,3 @@
-/* eslint-disable react-refresh/only-export-components -- icons are made by a factory; they never hold state */
 const svg = (d: React.ReactNode, size = 16) =>
   function Icon(): React.JSX.Element {
     return (
@@ -22,6 +21,12 @@ const svg = (d: React.ReactNode, size = 16) =>
 export const HomeIcon = svg(<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z" />)
 export const SparkleIcon = svg(
   <path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z" />
+)
+export const DriveIcon = svg(
+  <>
+    <path d="M5 4h14l2 10v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5z" />
+    <path d="M3 14h18M16.5 17h.01" />
+  </>
 )
 export const InboxIcon = svg(
   <>
@@ -85,16 +90,9 @@ export const EyeIcon = svg(
     <circle cx="12" cy="12" r="3" />
   </>
 )
-
-export function Logo(): React.JSX.Element {
-  return (
-    <svg width="26" height="20" viewBox="0 0 26 20" aria-hidden="true">
-      <path
-        d="M1 3a2 2 0 0 1 2-2h7l2.5 2.5H23a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z"
-        fill="#d4ad62"
-      />
-      <rect x="4" y="4.5" width="18" height="8" rx="1" fill="#fff" />
-      <path d="M1 8h24v9a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2z" fill="#f3d892" />
-    </svg>
-  )
-}
+export const RefreshIcon = svg(<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" />)
+export const NextIcon = svg(<path d="M9 6l6 6-6 6" />)
+export const UndoAllIcon = svg(<path d="M12 14L7 9l5-5M7 14L2 9l5-5M7 9h9a5 5 0 0 1 0 10h-3" />)
+export const GripIcon = svg(
+  <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="3" />
+)

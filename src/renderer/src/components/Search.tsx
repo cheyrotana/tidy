@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SearchHit } from '../../../shared/types'
-import { errorText, formatBytes, timeAgo } from '../lib'
+import { errorText, formatBytes, isMac, timeAgo } from '../lib'
+import { FileTile } from './FileTile'
+import Scene from './Scene'
 import { OpenIcon, SearchIcon } from './icons'
 import { Button } from './ui'
 
 export default function Search({ onClose }: { onClose: () => void }): React.JSX.Element {
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
+  const [asked, setAsked] = useState('')
   const [info, setInfo] = useState<{ indexed: number; building: boolean } | null>(null)
   const [at, setAt] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -17,6 +20,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
     let live = true
     const t = setTimeout(async () => {
       const r = await window.api.search(query)
+      setAsked(query)
       if (!live) return
       setHits(r.hits)
       setInfo({ indexed: r.indexed, building: r.building })
@@ -55,39 +59,47 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
       role="dialog"
       aria-modal="true"
       aria-label="Find a file"
-      className="fixed inset-0 z-50 flex justify-center bg-[rgba(18,24,27,.62)] pt-[10vh]"
+      className="fixed inset-0 z-50 flex justify-center bg-black/55 pt-[10vh]"
       onMouseDown={(e) => e.target === e.currentTarget && onClose()}
     >
-      <div className="paper on-paper flex max-h-[70vh] w-[min(720px,92vw)] flex-col overflow-hidden rounded-xl">
-        <div className="flex items-center gap-3 border-b border-paper-line px-5 py-3">
+      <div className="flex max-h-[70vh] w-[min(700px,92vw)] flex-col self-start overflow-hidden rounded-2xl border border-edge bg-panel shadow-[0_24px_60px_rgba(0,0,0,.5)]">
+        <div className="flex items-center gap-3 border-b border-line px-5 py-3">
           <SearchIcon />
           <input
             ref={input}
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={keys}
-            placeholder="Find a file by its name or what is inside it…"
+            placeholder="Name, or words inside the file"
             aria-label="Find a file"
-            className="h-10 flex-1 bg-transparent text-[16px] text-ink outline-none placeholder:text-ink-muted"
+            className="h-10 flex-1 bg-transparent text-[16px] text-text outline-none placeholder:text-muted"
           />
-          <kbd className="font-type text-[11px] text-ink-muted">Esc</kbd>
+          <kbd className="font-sans text-[12px] text-muted">Esc</kbd>
         </div>
-        {error && <p className="m-0 px-5 py-2 text-[13px] text-stamp">{error}</p>}
+        {error && <p className="m-0 px-5 py-2 text-[13px] text-bad">{error}</p>}
+        {query && query === asked && !hits.length && (
+          <Scene
+            bare
+            kind={info?.building ? 'search' : 'empty'}
+            title={info?.building ? 'Still reading your files' : 'Nothing found'}
+          />
+        )}
         <ul className="m-0 list-none overflow-x-hidden overflow-y-auto p-0">
           {hits.map((h, i) => (
             <li
               key={h.path}
               onMouseEnter={() => setAt(i)}
-              className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 ${i === at ? 'bg-manila/40' : ''}`}
+              className={`flex cursor-pointer items-center gap-3 px-5 py-2.5 ${i === at ? 'bg-raise' : ''}`}
               onClick={() => void open(h)}
             >
+              <FileTile name={h.name} />
               <div className="min-w-0 flex-1">
                 <p className="m-0 truncate text-[14px] font-semibold">{h.name}</p>
-                <p className="m-0 truncate text-[12px] text-ink-muted">
+                <p className="m-0 truncate text-[12px] text-muted">
                   {h.folder} · {formatBytes(h.size)} · {timeAgo(h.mtimeMs)}
                 </p>
                 {h.snippet && (
-                  <p className="m-0 mt-0.5 line-clamp-2 text-[12.5px] text-ink">{h.snippet}</p>
+                  <p className="m-0 mt-0.5 line-clamp-2 text-[12.5px] text-text">{h.snippet}</p>
                 )}
               </div>
               <span onClick={(e) => e.stopPropagation()}>
@@ -101,12 +113,11 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
             </li>
           ))}
         </ul>
-        <p className="m-0 border-t border-paper-line px-5 py-2 text-[11.5px] text-ink-muted">
-          {query && !hits.length ? 'Nothing found. ' : ''}
+        <p className="m-0 border-t border-line px-5 py-2 text-[12.5px] text-muted">
           {info
-            ? `${info.indexed.toLocaleString()} files read${info.building ? ', still reading more…' : ''}.`
+            ? `${info.indexed.toLocaleString()} files${info.building ? ', still reading…' : ''} ·`
             : ''}{' '}
-          Ctrl+Alt+F opens this from anywhere.
+          {isMac ? '⌘⌥F' : 'Ctrl+Alt+F'}
         </p>
       </div>
     </div>

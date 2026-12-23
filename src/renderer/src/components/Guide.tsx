@@ -1,12 +1,12 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
 import type { Screen } from '../../../shared/ipc'
-import { BackIcon, XIcon } from './icons'
-import { Button, Hand } from './ui'
+import { BackIcon, CheckIcon, NextIcon, XIcon } from './icons'
+import { Button } from './ui'
 import { markGuideSeen, STEPS } from '../guideSteps'
 
 type Box = { top: number; left: number; width: number; height: number }
 
-const NOTE_W = 340
+const NOTE_W = 300
 const PAD = 8
 
 export default function Guide({
@@ -106,36 +106,39 @@ export default function Guide({
       aria-labelledby="guide-title"
       className="fixed inset-0 z-50"
     >
-      {/* The dimmed desk, with a window cut around the part being explained. */}
       {box ? (
         <div
-          className="pointer-events-none absolute rounded-xl shadow-[0_0_0_9999px_rgba(18,24,27,.62)] outline-2 outline-manila transition-all duration-200"
+          className="pointer-events-none absolute rounded-xl shadow-[0_0_0_9999px_rgba(0,0,0,.55)] outline-2 outline-accent transition-all duration-200"
           style={box}
         />
       ) : (
-        <div className="absolute inset-0 bg-[rgba(18,24,27,.62)]" />
+        <div className="absolute inset-0 bg-[rgba(0,0,0,.55)]" />
       )}
       <div
-        className="absolute rotate-[-0.6deg] bg-[#fbeea0] px-5 pt-4 pb-4 text-ink shadow-[0_14px_28px_rgba(0,0,0,.45)] transition-all duration-200"
+        className="absolute rounded-2xl border border-edge bg-raise px-5 pt-4 pb-4 shadow-[0_20px_48px_rgba(0,0,0,.5)] transition-all duration-200"
         style={{ ...note, width: NOTE_W }}
       >
         <div className="flex items-start justify-between gap-3">
-          <Hand className="!text-[26px]">
-            <span id="guide-title">{step.title}</span>
-          </Hand>
+          <h2 id="guide-title" className="m-0 font-title text-[20px] leading-tight font-bold">
+            {step.title}
+          </h2>
           <Button size="sm" icon={<XIcon />} label="Close the guide" onClick={close} />
         </div>
         <p className="mt-2 mb-0 text-[14px] leading-relaxed">{step.body}</p>
         <div className="mt-4 flex items-center gap-2">
-          <span className="mr-auto font-type text-[12px] text-ink-muted">
+          <span className="mr-auto text-[13px] text-muted tabular-nums">
             {i + 1} of {STEPS.length}
           </span>
           {i > 0 && (
             <Button size="sm" icon={<BackIcon />} label="Back" onClick={() => setI(i - 1)} />
           )}
-          <Button size="sm" variant="primary" onClick={() => (last ? close() : setI(i + 1))}>
-            {last ? 'Done' : 'Next'}
-          </Button>
+          <Button
+            label={last ? 'Done' : 'Next'}
+            size="sm"
+            variant="primary"
+            icon={last ? <CheckIcon /> : <NextIcon />}
+            onClick={() => (last ? close() : setI(i + 1))}
+          />
         </div>
       </div>
     </div>

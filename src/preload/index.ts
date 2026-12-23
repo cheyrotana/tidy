@@ -29,6 +29,10 @@ const api: TidyApi = {
     ipcRenderer.invoke(CHANNELS.testRule, name, folder, sizeMB, ageDays, rules),
   drives: () => ipcRenderer.invoke(CHANNELS.drives),
   pickFolder: () => ipcRenderer.invoke(CHANNELS.pickFolder),
+  driveSpace: () => ipcRenderer.invoke(CHANNELS.driveSpace),
+  scanSizes: (root) => ipcRenderer.invoke(CHANNELS.scanSizes, root),
+  stopSizes: () => ipcRenderer.invoke(CHANNELS.stopSizes),
+  openSize: (folder) => ipcRenderer.invoke(CHANNELS.openSize, folder),
   scanDrive: (root) => ipcRenderer.invoke(CHANNELS.scanDrive, root),
   scanSpace: (root) => ipcRenderer.invoke(CHANNELS.scanSpace, root),
   search: (query) => ipcRenderer.invoke(CHANNELS.search, query),
@@ -39,7 +43,9 @@ const api: TidyApi = {
   setupDone: () => ipcRenderer.invoke(CHANNELS.setupDone),
   onChange: listen(EVENTS.changed),
   onNavigate: listen(EVENTS.navigate),
-  onDriveProgress: listen(EVENTS.driveProgress)
+  onDriveProgress: listen(EVENTS.driveProgress),
+  onSizeProgress: listen(EVENTS.sizeProgress),
+  onSortProgress: listen(EVENTS.sortProgress)
 }
 
 contextBridge.exposeInMainWorld('api', api)

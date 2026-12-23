@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { FileInfo, SpaceScan } from '../../shared/types'
-import { categoryOf, splitName } from './classify'
+import { categoryOf, splitName } from '../../shared/classify'
 import { APP_SAVE_FOLDERS, type DriveMap, isDump } from './drive'
 import { hashFile } from './execute'
 

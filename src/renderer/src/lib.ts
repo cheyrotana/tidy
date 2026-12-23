@@ -173,3 +173,5 @@ export const samePath = (a: string, b: string): boolean =>
 
 /** "14 files", "1 file". */
 export const files = (n: number): string => `${n} file${n === 1 ? '' : 's'}`
+
+export const leftAlone = new Set<string>()

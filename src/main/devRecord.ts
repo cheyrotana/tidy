@@ -15,7 +15,10 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
     js(
       `(() => { const b = [...document.querySelectorAll('button')].find(b => ${test}); if (b) b.click(); return !!b })()`
     )
-  const text = (): Promise<string> => js('document.body.innerText')
+  const text = (): Promise<string> =>
+    js(
+      `[document.body.innerText, ...[...document.querySelectorAll('button')].map(b => b.ariaLabel)].join('\\n')`
+    )
   const go = (screen: string): void => win.webContents.send(EVENTS.navigate, screen)
   const until = async (ok: () => Promise<boolean>, ms = 20000): Promise<void> => {
     const end = Date.now() + ms
@@ -27,10 +30,10 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
       if (!c) {
         c = document.createElement('div')
         c.id = 'demo-caption'
-        c.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;background:#2b2416;color:#f3d892;padding:12px 22px;border-radius:12px;font:600 17px Inter,sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.5);display:flex;gap:12px;align-items:center;max-width:900px'
+        c.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:9999;background:#1c241f;color:#f1cd75;padding:12px 22px;border-radius:12px;font:600 17px sans-serif;box-shadow:0 12px 30px rgba(0,0,0,.5);display:flex;gap:12px;align-items:center;max-width:900px'
         document.body.appendChild(c)
       }
-      c.innerHTML = '<span style="font:700 13px Courier Prime,monospace;background:#f3d892;color:#2b2416;border-radius:6px;padding:2px 8px">${step}</span><span>' + ${JSON.stringify(t)} + '</span>'
+      c.innerHTML = '<span style="font:700 13px sans-serif;background:#f1cd75;color:#1c241f;border-radius:6px;padding:2px 8px">${step}</span><span>' + ${JSON.stringify(t)} + '</span>'
     })()`)
 
   await new Promise<void>((r) =>
@@ -54,7 +57,7 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
 
   await caption('First start: Tidy moves nothing until you say so.', '1/9')
   await wait(3500)
-  await click(`b.textContent.includes('Start using Tidy')`)
+  await click(`(b.ariaLabel || b.textContent).includes('Start using Tidy')`)
   await wait(1500)
   await tidy.saveSettings({
     ...tidy.settings,
@@ -69,13 +72,13 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
 
   await caption('Downloads is a mess: dozens of files Tidy found a place for.', '2/9')
   await wait(4000)
-  await click(`b.textContent.trim() === 'Sort them'`)
+  await click(`(b.ariaLabel || b.textContent).trim() === 'Sort them'`)
   await until(async () => /Sort \d+ files/.test(await text()))
   await caption('Each file and where it goes, worked out from what is written inside.', '3/9')
   await wait(3000)
   await js(`document.querySelector('main').scrollBy({ top: 420, behavior: 'smooth' })`)
   await wait(2500)
-  await click(`/^Sort \\d+ files?$/.test(b.textContent.trim())`)
+  await click(`/^Sort \\d+ files?$/.test((b.ariaLabel || b.textContent).trim())`)
   await wait(1800)
   go('home')
   await caption('One press, all sorted. Every file can be opened, moved or undone.', '4/9')
@@ -102,10 +105,10 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
   await caption('Free up space: exact copies, old versions, empty folders.', '7/9')
   go('space')
   await wait(1200)
-  await click(`b.textContent.includes('Look in my watched folders')`)
+  await click(`(b.ariaLabel || b.textContent).includes('Look in my usual folders')`)
   await until(async () => (await text()).includes('Clean up'))
   await wait(3500)
-  await click(`b.textContent.trim().startsWith('Clean up')`)
+  await click(`(b.ariaLabel || b.textContent).trim().startsWith('Clean up')`)
   await wait(3000)
 
   await caption(
@@ -115,10 +118,10 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
   process.env['TIDY_PICK'] = drive
   go('drive')
   await wait(1200)
-  await click(`b.textContent.includes('Choose a drive or folder')`)
-  await until(async () => /File \d+ papers?/.test(await text()))
+  await click(`(b.ariaLabel || b.textContent).includes('Choose a drive or folder')`)
+  await until(async () => /Sort \d+ files?/.test(await text()))
   await wait(4000)
-  await click(`/^File \\d+ papers?$/.test(b.textContent.trim())`)
+  await click(`/^Sort \\d+ files?$/.test((b.ariaLabel || b.textContent).trim())`)
   await wait(3000)
 
   await caption('Find any file by its name or by what is written inside it.', '9/9')
