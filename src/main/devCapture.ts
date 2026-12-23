@@ -692,7 +692,8 @@ export async function endToEnd(
       'press Undo this whole clean-up',
       await click(`(b.ariaLabel || b.textContent).includes('Undo this whole clean-up')`)
     )
-    await wait(1500)
+    const undoUntil = Date.now() + 15000
+    while (!(await text()).includes('put back') && Date.now() < undoUntil) await wait(100)
     check(
       'clean-up undone: the lab is back in Downloads',
       existsSync(join(drive, 'Downloads', 'Networking Lab 3.txt'))
@@ -771,6 +772,38 @@ export async function endToEnd(
     await click(`b.ariaLabel === 'Look inside Old'`)
     await wait(600)
     check('folders open down to the file', (await text()).includes('long film.mp4, 6.0 MB'))
+    const other = join(dirname(disk), 'Drive E')
+    for (let d = 0; d < 150; d++) {
+      mkdirSync(join(other, 'Many', `${d}`), { recursive: true })
+      for (let f = 0; f < 20; f++) writeFileSync(join(other, 'Many', `${d}`, `${f}.txt`), 'x')
+    }
+    go('home')
+    await wait(500)
+    go('space')
+    await wait(600)
+    await click(`b.textContent === 'Sizes'`)
+    await wait(900)
+    const away = JSON.parse(
+      await js<string>(`(async () => {
+        const nav = (t) => [...document.querySelectorAll('nav button')].find((b) => b.textContent.startsWith(t)).click()
+        const scanning = () => !!document.querySelector('nav [aria-label="Scanning drives"]')
+        ;[...document.querySelectorAll('button')].find((b) => b.ariaLabel === 'Look inside Drive E').click()
+        nav('Rules')
+        let left = 0
+        const until = Date.now() + 10000
+        do {
+          await new Promise((r) => requestAnimationFrame(r))
+          if (scanning() && document.querySelector('nav [aria-current=page]').textContent === 'Rules') left++
+        } while (scanning() && Date.now() < until)
+        const level = await window.api.openSize(${JSON.stringify(other)})
+        return JSON.stringify({ left, still: scanning(), files: level?.files ?? null })
+      })()`)
+    )
+    check(
+      'a scan keeps going on another page and finishes',
+      away.left > 0 && !away.still && away.files >= 3000,
+      JSON.stringify(away)
+    )
     check(
       'looking at sizes changes nothing',
       existsSync(join(disk, 'Films', 'Old', 'long film.mp4'))

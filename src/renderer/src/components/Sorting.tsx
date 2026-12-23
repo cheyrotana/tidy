@@ -103,6 +103,7 @@ export default function Sorting({
     })
     const gap = Math.max(look === 'belt' ? 90 : 45, Math.min(170, 1200 / tiles.length))
     const flights: Promise<void>[] = []
+    let leaves = -Infinity
     const send = async (i: number): Promise<void> => {
       const el = els[i]
       const bin = tiles[i].into
@@ -124,8 +125,17 @@ export default function Sorting({
       } else {
         const ride = (x + 70) * 1.1
         el.style.opacity = calm ? '0' : '1'
-        play(el, [{ transform: at(-70, 68) }, { transform: at(x, 68) }], { duration: ride })
-        await pause(ride)
+        if (calm) await pause(ride)
+        else {
+          const trip = el.animate([{ transform: at(-70, 68) }, { transform: at(x, 68) }], {
+            fill: 'both',
+            duration: ride
+          })
+          // Two files sent during one slow frame would otherwise start together and overlap.
+          leaves = Math.max(Number(document.timeline.currentTime), leaves + gap)
+          trip.startTime = leaves
+          await trip.finished.catch(() => {})
+        }
         if (!live) return
         play(
           el,

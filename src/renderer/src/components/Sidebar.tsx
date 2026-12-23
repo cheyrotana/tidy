@@ -3,7 +3,8 @@ import type { Status } from '../../../shared/types'
 import { baseName, CTRL, isMac, useLive } from '../lib'
 import { FolderGlyph } from './FileTile'
 import { HelpIcon, PauseIcon, PlayIcon, SearchIcon } from './icons'
-import { Button } from './ui'
+import { useSizeScan } from '../sizeScan'
+import { Button, Spinner } from './ui'
 
 const PAGES: { screen: Screen; label: string; also?: Screen[] }[] = [
   { screen: 'home', label: 'Home', also: ['drive', 'folder', 'preview'] },
@@ -42,6 +43,7 @@ export default function Sidebar({
   search: () => void
   help: () => void
 }): React.JSX.Element {
+  const scanning = useSizeScan().queue.length > 0
   const [shelves] = useLive(() => window.api.shelves())
   const state = status && describe(status)
   const at = PAGES.findIndex((p) => screen === p.screen || p.also?.includes(screen))
@@ -89,6 +91,11 @@ export default function Sidebar({
               className="nav-item"
             >
               {p.label}
+              {p.screen === 'space' && scanning && (
+                <span role="status" aria-label="Scanning drives" className="ml-auto flex">
+                  <Spinner />
+                </span>
+              )}
               {p.screen === 'home' && !!status?.inbox && (
                 <span
                   className={`ml-auto rounded-md px-1.5 font-sans text-[13px] leading-5 font-bold tabular-nums ${current ? 'bg-ink text-accent' : 'bg-accent text-ink'}`}

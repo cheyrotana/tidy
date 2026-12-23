@@ -7,6 +7,7 @@ import Scene from '../components/Scene'
 import { Button, Notice, Panel, Spinner } from '../components/ui'
 import { COLOR, folderColor } from '../fileColors'
 import { baseName, errorText, formatBytes } from '../lib'
+import { scanSizes, useSizeScan } from '../sizeScan'
 import { treemap } from '../treemap'
 
 const MAP_W = 880
@@ -158,54 +159,29 @@ export default function Sizes({
   onWorking: (working: boolean) => void
 }): React.JSX.Element {
   const [drives, setDrives] = useState<DriveSpace[] | null>(null)
-  const [levels, setLevels] = useState<Record<string, SizeLevel>>({})
+  const { queue, progress, levels, error: scanError } = useSizeScan()
+  const [awaited, setAwaited] = useState<string | null>(null)
   const [level, setLevel] = useState<SizeLevel | null>(null)
-  const [progress, setProgress] = useState<SizeProgress | null>(null)
-  const [queue, setQueue] = useState<string[]>([])
-  const [error, setError] = useState<string | null>(null)
+  const [failed, setError] = useState<string | null>(null)
+  const error = failed ?? scanError
   const [all, setAll] = useState(false)
 
   useEffect(() => {
-    let live = true
-    window.api.driveSpace().then(
-      (d) => {
-        if (!live) return
-        setDrives(d)
-        for (const { path } of d)
-          void window.api
-            .openSize(path)
-            .then((l) => live && l && setLevels((m) => ({ ...m, [path]: l })))
-      },
-      (e) => live && setError(errorText(e))
-    )
-    const off = window.api.onSizeProgress(setProgress)
-    return () => {
-      live = false
-      off()
-      void window.api.stopSizes()
-    }
+    window.api.driveSpace().then(setDrives, (e) => setError(errorText(e)))
   }, [])
+  if (awaited && !queue.includes(awaited)) {
+    setAwaited(null)
+    if (levels[awaited] && !level) setLevel(levels[awaited])
+  }
   useEffect(() => {
     onWorking(!!level)
     return () => onWorking(false)
   }, [level, onWorking])
 
-  const scan = async (roots: string[], show: boolean): Promise<void> => {
+  const scan = (roots: string[], show: boolean): void => {
     setError(null)
-    try {
-      for (const [i, root] of roots.entries()) {
-        setQueue(roots.slice(i))
-        setProgress({ root, files: 0, bytes: 0, folder: root })
-        const l = await window.api.scanSizes(root)
-        setLevels((m) => ({ ...m, [root]: l }))
-        if (show) setLevel(l)
-      }
-    } catch (e) {
-      if (!/abort/i.test(errorText(e))) setError(errorText(e))
-    } finally {
-      setQueue([])
-      setProgress(null)
-    }
+    scanSizes(roots)
+    setAwaited(show ? roots[0] : null)
   }
   const go = async (path: string): Promise<void> => {
     try {
@@ -236,7 +212,7 @@ export default function Sizes({
               icon={<SearchIcon />}
               disabled={!drives?.length}
               onClick={() =>
-                void scan(
+                scan(
                   drives!.map((d) => d.path),
                   false
                 )
@@ -254,8 +230,11 @@ export default function Sizes({
               drive={d}
               level={levels[d.path]}
               progress={scanning && progress?.root === d.path ? progress : null}
-              waiting={scanning && progress?.root !== d.path}
-              open={() => (levels[d.path] ? void go(d.path) : void scan([d.path], true))}
+              waiting={queue.includes(d.path) && progress?.root !== d.path}
+              open={() => {
+                if (levels[d.path]) void go(d.path)
+                else scan([d.path], !scanning)
+              }}
             />
           ))}
         </div>
@@ -312,7 +291,7 @@ export default function Sizes({
           icon={<RefreshIcon />}
           onClick={() => {
             setLevel(null)
-            void scan([level.root], true)
+            scan([level.root], true)
           }}
         />
       </div>
