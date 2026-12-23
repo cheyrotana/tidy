@@ -87,7 +87,7 @@ export function findEmpty(map: DriveMap): string[] {
   return map.folders
     .filter((f) => f.files === 0 && !keep.has(f.name.toLowerCase()) && !isDump(f.name))
     .filter((f) => !skipped.some((s) => s.startsWith(f.path.toLowerCase() + path.sep)))
-    .sort((a, b) => b.depth - a.depth)
+    .sort((a, b) => b.depth - a.depth || a.path.localeCompare(b.path))
     .map((f) => f.path)
 }
 

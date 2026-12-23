@@ -1,4 +1,4 @@
-import { watch, type FSWatcher } from 'node:fs'
+import { readdirSync, statSync, watch, type FSWatcher, type Stats } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 
@@ -39,6 +39,8 @@ export async function notReady(filePath: string): Promise<string | null> {
   return null
 }
 
+const stamp = (st: Stats): string => `${st.mtimeMs}:${st.size}`
+
 /**
  * Watches the top level of some folders and reports each file once it has stopped
  * changing for `settleMs`. Subfolders are not watched, so the folders Tidy sorts files
@@ -47,6 +49,9 @@ export async function notReady(filePath: string): Promise<string | null> {
 export class FolderWatcher {
   private watchers = new Map<string, FSWatcher>()
   private timers = new Map<string, NodeJS.Timeout>()
+  // Windows also reports a change when a file is only opened (its last-access time moves), so a
+  // file counts as new only if its size or modified time differs from what was last seen.
+  private seen = new Map<string, string>()
   private retry: NodeJS.Timeout | null = null
   private folders: string[] = []
   private settleMs = 3000
@@ -80,6 +85,7 @@ export class FolderWatcher {
         this.scheduleRetry()
       })
       this.watchers.set(folder, w)
+      this.remember(folder)
       this.onProblem(folder, null)
     } catch (e) {
       this.onProblem(
@@ -87,6 +93,14 @@ export class FolderWatcher {
         (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'Folder not found' : (e as Error).message
       )
       this.scheduleRetry()
+    }
+  }
+
+  private remember(folder: string): void {
+    for (const name of readdirSync(folder)) {
+      const p = path.join(folder, name)
+      const st = statSync(p, { throwIfNoEntry: false })
+      if (st?.isFile()) this.seen.set(p, stamp(st))
     }
   }
 
@@ -105,9 +119,14 @@ export class FolderWatcher {
       filePath,
       setTimeout(async () => {
         this.timers.delete(filePath)
+        const st = await fs.stat(filePath).catch(() => null)
+        if (!st) this.seen.delete(filePath)
+        if (!st || this.seen.get(filePath) === stamp(st)) return
         const why = await notReady(filePath)
-        if (why === null) this.onFile(filePath, folder)
-        else if (why === 'in use') this.touch(filePath, folder) // look again later
+        if (why === null) {
+          this.seen.set(filePath, stamp(st))
+          this.onFile(filePath, folder)
+        } else if (why === 'in use') this.touch(filePath, folder) // look again later
       }, this.settleMs)
     )
   }
@@ -118,5 +137,6 @@ export class FolderWatcher {
     if (this.retry) clearTimeout(this.retry)
     this.watchers.clear()
     this.timers.clear()
+    this.seen.clear()
   }
 }

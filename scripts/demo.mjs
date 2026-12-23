@@ -66,7 +66,9 @@ onDrive('Cloning Voice.rar')
 
 console.log(`Demo Downloads: ${dl}`)
 console.log(`Pretend drive for "Sort a whole drive": ${drive}`)
-console.log('Drop any file into that folder while Tidy is open to watch it get filed.')
+console.log(
+  'Press "Choose a folder" in Tidy to sort it, or switch on automatic sorting in Settings.'
+)
 const electron = (await import('electron')).default
 spawn(electron, ['.'], { stdio: 'inherit', env: { ...process.env, TIDY_SANDBOX: root } }).on(
   'exit',

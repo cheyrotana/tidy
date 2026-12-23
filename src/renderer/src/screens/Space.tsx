@@ -11,7 +11,7 @@ import {
   Spinner,
   Sticky
 } from '../components/ui'
-import { errorText, formatBytes } from '../lib'
+import { errorText, formatBytes, BIN, joinPath } from '../lib'
 
 const SHOWN = 8
 const dirName = (p: string): string => p.split(/[\\/]/).slice(-2, -1)[0] ?? p
@@ -173,7 +173,7 @@ export default function Space(): React.JSX.Element {
         ...toMove.map(({ f, to }): Plan => ({
           kind: 'move',
           file: f,
-          to: `${to}\\${f.name}`.replace(/\//g, '\\'),
+          to: joinPath(to, f.name),
           ruleId: 'space',
           ruleName: 'Older versions'
         }))
@@ -215,7 +215,7 @@ export default function Space(): React.JSX.Element {
       >
         {scan
           ? `${scan.files.toLocaleString()} files looked at in ${scan.roots.length === 1 ? scan.roots[0] : `${scan.roots.length} folders`}`
-          : 'Exact copies, older versions, empty folders, old installers and very big files. Everything goes to the Recycle Bin, so nothing is lost for good.'}
+          : `Exact copies, older versions, empty folders, old installers and very big files. Everything goes to the ${BIN}, so nothing is lost for good.`}
       </DeskTitle>
 
       {error && (
@@ -249,7 +249,7 @@ export default function Space(): React.JSX.Element {
             {result.moved > 0 && `${result.moved} older versions moved to “Older versions”. `}
             {result.folders > 0 && `${result.folders} empty folders removed. `}
             {result.failed > 0 && `${result.failed} could not be removed (open in another app?). `}
-            Binned files can be restored from the Recycle Bin.
+            Binned files can be restored from the {BIN}.
           </p>
           {result.batch && undone === null && (
             <Button
@@ -414,7 +414,7 @@ export default function Space(): React.JSX.Element {
           <div className="fixed inset-x-0 bottom-0 z-10 border-t border-black/30 bg-desk/95 px-9 py-4 backdrop-blur">
             <div className="mx-auto flex max-w-[1200px] items-center gap-4">
               <p className="m-0 text-[13px] text-desk-muted">
-                {count.toLocaleString()} ticked · {formatBytes(bytes)} to the Recycle Bin
+                {count.toLocaleString()} ticked · {formatBytes(bytes)} to the {BIN}
                 {toMove.length ? ` · ${toMove.length} to Older versions` : ''}
               </p>
               <div className="ml-auto flex gap-2">

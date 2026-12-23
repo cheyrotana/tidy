@@ -21,6 +21,22 @@ export function useLive<T>(load: () => Promise<T>): [T | null] {
   return [value]
 }
 
+export const isMac = navigator.userAgent.includes('Mac')
+export const BIN = isMac ? 'Trash' : 'Recycle Bin'
+export const CTRL = isMac ? '⌘' : 'Ctrl+'
+
+export const joinPath = (folder: string, name: string): string => {
+  const sep = folder.includes('\\') || /^[a-z]:/i.test(folder) ? '\\' : '/'
+  return folder.replace(/[\\/]+$/, '') + sep + name
+}
+
+export const inside = (folder: string, p: string): string | null => {
+  const base = joinPath(folder, '')
+  return p.length > base.length && p.toLowerCase().startsWith(base.toLowerCase())
+    ? p.slice(base.length)
+    : null
+}
+
 export type Known = Record<string, string>
 
 const LABELS: Record<string, string> = {

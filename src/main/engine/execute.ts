@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { BIN } from './platform'
 import type { ActivityEntry, Plan, Settings } from '../../shared/types'
 import { splitName } from './classify'
 
@@ -176,7 +177,7 @@ export class Executor {
     if (entry.kind !== 'moved' || !entry.to) {
       throw new Error(
         entry.kind === 'trashed' || entry.kind === 'duplicate'
-          ? 'Restore it from the Recycle Bin.'
+          ? `Restore it from the ${BIN}.`
           : 'This cannot be undone.'
       )
     }

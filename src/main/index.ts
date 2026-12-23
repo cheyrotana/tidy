@@ -11,6 +11,7 @@ import {
   Tray
 } from 'electron'
 import { existsSync, statSync } from 'node:fs'
+import { readdir, stat } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -106,17 +107,24 @@ function buildTrayMenu(tidy: Tidy): void {
   if (!tray) return
   const s = tidy.settings
   const inbox = tidy.status().inbox
-  tray.setToolTip(s.paused ? 'Tidy (paused)' : 'Tidy is keeping your folders tidy')
+  tray.setToolTip(
+    !s.autoSort ? 'Tidy' : s.paused ? 'Tidy (paused)' : 'Tidy is keeping your folders tidy'
+  )
   tray.setContextMenu(
     Menu.buildFromTemplate([
       { label: 'Open Tidy', click: () => showWindow('home') },
-      { label: 'Tidy now…', click: () => showWindow('preview') },
+      { label: 'Sort watched folders…', click: () => showWindow('preview') },
       ...(inbox ? [{ label: `Review inbox (${inbox})`, click: () => showWindow('inbox') }] : []),
-      { type: 'separator' },
-      {
-        label: s.paused ? 'Resume' : 'Pause',
-        click: () => void tidy.saveSettings({ ...tidy.settings, paused: !tidy.settings.paused })
-      },
+      ...(s.autoSort
+        ? [
+            { type: 'separator' as const },
+            {
+              label: s.paused ? 'Resume' : 'Pause',
+              click: () =>
+                void tidy.saveSettings({ ...tidy.settings, paused: !tidy.settings.paused })
+            }
+          ]
+        : []),
       { type: 'separator' },
       {
         label: 'Quit Tidy',
@@ -143,8 +151,12 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   handle(CHANNELS.activity, (limit?: number) => tidy.store.entries(limit ?? 200))
   handle(CHANNELS.undo, (id: string) => tidy.undo(id))
   handle(CHANNELS.undoBatch, (batch: string) => tidy.undoBatch(batch))
+  handle(CHANNELS.undoAll, () => tidy.undoAll())
   handle(CHANNELS.refile, (id: string, folder: string) => tidy.refile(id, folder))
-  handle(CHANNELS.preview, () => tidy.preview())
+  handle(CHANNELS.preview, (folder?: string) => {
+    if (folder) demoOnly(folder)
+    return tidy.preview(folder)
+  })
   handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans))
   handle(CHANNELS.inbox, () => tidy.inbox())
   handle(CHANNELS.shelves, () => tidy.shelves())
@@ -181,11 +193,29 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     const failed = await shell.openPath(p)
     if (failed) throw new Error(failed)
   })
+  handle(CHANNELS.drives, async () => {
+    if (sandbox) return ['drive-d', 'drive-e'].map((d) => join(sandbox!, d))
+    if (process.platform !== 'win32') {
+      const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
+      const volumes = names.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+      return [knownFolders().documents, ...volumes.map((d) => join('/Volumes', d.name))]
+    }
+    const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => `${l}:\\`)
+    const there = await Promise.all(
+      letters.map((d) =>
+        stat(d).then(
+          () => true,
+          () => false
+        )
+      )
+    )
+    return letters.filter((_, i) => there[i])
+  })
   handle(CHANNELS.pickFolder, async () => {
     // The end-to-end check cannot click a system dialog.
     if (sandbox && process.env['TIDY_PICK']) return process.env['TIDY_PICK']
     const r = await dialog.showOpenDialog(window!, {
-      title: 'Choose a folder for Tidy to watch',
+      title: 'Choose a folder',
       properties: ['openDirectory']
     })
     return r.canceled ? null : r.filePaths[0]
@@ -213,6 +243,11 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
 
     const tidy = new Tidy({
       known: knownFolders(),
+      sortTo: sandbox
+        ? join(sandbox, 'drive-d')
+        : process.platform === 'win32' && existsSync('D:\\')
+          ? 'D:\\'
+          : undefined,
       dataDir: sandbox ? join(sandbox, 'data') : app.getPath('userData'),
       trash: sandbox ? (p) => sandboxTrash(sandbox!, p) : (p) => shell.trashItem(p),
       notify: (title, body) => {
@@ -245,7 +280,10 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     tray.on('click', () => showWindow())
     buildTrayMenu(tidy)
 
-    const hidden = process.argv.includes('--hidden') && setupDone.value
+    const atLogin =
+      process.argv.includes('--hidden') ||
+      (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin)
+    const hidden = atLogin && setupDone.value
     createWindow(!hidden)
     if (window) void capture(window, tidy)
     if (window) void endToEnd(window, tidy, () => !!tray && !tray.isDestroyed())

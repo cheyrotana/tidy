@@ -10,10 +10,22 @@ import {
   UndoIcon,
   XIcon
 } from '../components/icons'
+import SortTo from '../components/SortTo'
 import { Button, Checkbox, DeskTitle, Hand, Paper, Spinner, Sticky } from '../components/ui'
-import { baseName, errorText, folderOf, formatBytes, pathParts, useKnown } from '../lib'
+import {
+  baseName,
+  errorText,
+  folderOf,
+  formatBytes,
+  BIN,
+  inside,
+  joinPath,
+  pathParts,
+  useKnown,
+  useLive
+} from '../lib'
 
-type Kind = 'preview' | 'inbox'
+type Kind = 'preview' | 'folder' | 'inbox'
 
 interface Group {
   key: string
@@ -24,22 +36,28 @@ interface Group {
 
 const keyOf = (p: Plan): string => p.file.path
 
-const fetchPlans = async (kind: Kind): Promise<Plan[]> =>
-  kind === 'preview' ? window.api.preview() : (await window.api.inbox()).map((i) => i.plan)
+const fetchPlans = async (kind: Kind, folder?: string): Promise<Plan[]> =>
+  kind !== 'inbox' ? window.api.preview(folder) : (await window.api.inbox()).map((i) => i.plan)
 
 export default function Review({
   kind,
+  folder,
+  pickAnother,
   go
 }: {
   kind: Kind
+  folder?: string
+  pickAnother?: () => void
   go: (s: Screen) => void
 }): React.JSX.Element {
   const known = useKnown()?.folders ?? null
+  const [status] = useLive(() => window.api.status())
+  const sortTo = kind === 'folder' ? status?.sortTo : undefined
   const [plans, setPlans] = useState<Plan[] | null>(null)
   const elsewhere = async (p: Plan): Promise<void> => {
     const folder = await window.api.pickFolder()
     if (!folder || !plans) return
-    const to = `${folder.replace(/[\\/]+$/, '')}\\${p.file.name}`
+    const to = joinPath(folder, p.file.name)
     const next: Plan = {
       kind: 'move',
       file: p.file,
@@ -61,11 +79,33 @@ export default function Review({
     // Moves start ticked; sending to the Recycle Bin is opt-in, one file at a time.
     setSelected(new Set(next.filter((p) => p.kind === 'move').map(keyOf)))
   }, [])
-  const load = useCallback(() => fetchPlans(kind).then(show), [kind, show])
+  const goesTo = (dir: string): string => {
+    const rel = sortTo ? inside(sortTo, dir) : null
+    return (rel ? rel.split(/[\\/]/) : pathParts(dir, known)).join(' › ')
+  }
+  const changeTarget = async (picked: string): Promise<void> => {
+    setError(null)
+    try {
+      await window.api.saveSettings({ ...(await window.api.getSettings()), sortTo: picked })
+      setPlans(null)
+      await load()
+    } catch (e) {
+      setError(errorText(e))
+    }
+  }
+  const load = useCallback(() => fetchPlans(kind, folder).then(show), [kind, folder, show])
 
   useEffect(() => {
     let alive = true
-    const run = (): void => void fetchPlans(kind).then((next) => alive && show(next))
+    const run = (): void =>
+      void fetchPlans(kind, folder).then(
+        (next) => alive && show(next),
+        (e) => {
+          if (!alive) return
+          setError(errorText(e))
+          setPlans([])
+        }
+      )
     run()
     // The inbox fills while the screen is open; the preview is a snapshot until looked at again.
     const off = kind === 'inbox' ? window.api.onChange(run) : undefined
@@ -73,7 +113,7 @@ export default function Review({
       alive = false
       off?.()
     }
-  }, [kind, show])
+  }, [kind, folder, show])
 
   const actionable = useMemo(() => plans?.filter((p) => p.kind !== 'none') ?? [], [plans])
   const left = useMemo(() => plans?.filter((p) => p.kind === 'none') ?? [], [plans])
@@ -88,19 +128,21 @@ export default function Review({
           p.kind === 'move'
             ? {
                 key: k,
-                title: pathParts(folderOf(p.to), known).join(' › '),
+                title: folderOf(p.to),
                 trash: false,
                 plans: []
               }
-            : { key: k, title: 'Recycle Bin', trash: true, plans: [] }
+            : { key: k, title: BIN, trash: true, plans: [] }
         map.set(k, g)
       }
       g.plans.push(p)
     }
     return [...map.values()].sort(
-      (a, b) => Number(a.trash) - Number(b.trash) || b.plans.length - a.plans.length
+      (a, b) =>
+        Number(a.trash) - Number(b.trash) ||
+        (kind === 'folder' ? a.key.localeCompare(b.key) : b.plans.length - a.plans.length)
     )
-  }, [actionable, known])
+  }, [actionable, kind])
 
   const toggle = (keys: string[], on: boolean): void =>
     setSelected((s) => {
@@ -146,18 +188,42 @@ export default function Review({
   return (
     <>
       <DeskTitle
-        title={kind === 'preview' ? 'Sort what is waiting' : 'Waiting for your yes'}
+        title={
+          kind === 'folder'
+            ? `Sort ${pathParts(folder ?? '', known).pop()}`
+            : kind === 'preview'
+              ? 'Sort what is waiting'
+              : 'Waiting for your yes'
+        }
         actions={
-          kind === 'preview' && (
-            <Button size="sm" icon={<EyeIcon />} onClick={() => void load()} disabled={busy}>
-              Look again
-            </Button>
+          kind !== 'inbox' && (
+            <div className="flex gap-2">
+              {pickAnother && (
+                <Button size="sm" icon={<FolderIcon />} onClick={pickAnother} disabled={busy}>
+                  Choose another…
+                </Button>
+              )}
+              <Button
+                size="sm"
+                icon={<EyeIcon />}
+                onClick={() => {
+                  setError(null)
+                  void load().catch((e) => setError(errorText(e)))
+                }}
+                disabled={busy}
+              >
+                Look again
+              </Button>
+            </div>
           )
         }
       >
-        {kind === 'preview'
-          ? 'Files already in your watched folders, and where each would go. Untick what should stay. Nothing moves until you press Sort.'
-          : 'New files Tidy is holding until you say yes. Switch “Ask me first” off in Settings to sort them straight away.'}
+        {kind === 'folder' && <span className="block break-all">{folder}</span>}
+        {kind === 'folder'
+          ? 'The files in this folder, and the folders Tidy would make for them by subject. Subfolders are left alone. Untick what should stay, then press Sort.'
+          : kind === 'preview'
+            ? 'Files already in your watched folders, and where each would go. Untick what should stay. Nothing moves until you press Sort.'
+            : 'New files Tidy is holding until you say yes. Switch “Ask me first” off in Settings to sort them straight away.'}
       </DeskTitle>
 
       {result && (
@@ -183,22 +249,34 @@ export default function Review({
           {failed.length > 0 && `${failed.length} couldn’t be moved: ${failed[0].error}.`}
         </Sticky>
       )}
+      {sortTo && (
+        <Paper className="flex items-center gap-3 px-6 py-3">
+          <span className="text-[14px] font-semibold">Sort into</span>
+          <SortTo
+            value={sortTo}
+            disabled={busy || plans === null}
+            onChange={(p) => void changeTarget(p)}
+          />
+        </Paper>
+      )}
       {error && <Sticky tone="pink">{error}</Sticky>}
 
       {plans === null ? (
         <div className="flex items-center gap-2 text-desk-muted">
           <Spinner /> Going through your folders…
         </div>
-      ) : actionable.length === 0 ? (
+      ) : actionable.length === 0 && error ? null : actionable.length === 0 ? (
         <Paper className="flex flex-col items-center gap-1 px-6 py-12 text-center" guide="review">
           <Hand className="!text-[30px]">
-            {kind === 'preview' ? 'All filed!' : 'Nothing waiting.'}
+            {kind !== 'inbox' ? 'All filed!' : 'Nothing waiting.'}
           </Hand>
           <p className="m-0 text-ink-muted">
-            {kind === 'preview'
+            {kind !== 'inbox'
               ? left.length
                 ? `${left.length} file${left.length > 1 ? 's are' : ' is'} left alone on purpose. The note below says why.`
-                : 'There are no files in your watched folders.'
+                : kind === 'folder'
+                  ? 'There are no loose files in this folder.'
+                  : 'There are no files in your watched folders.'
               : 'New files show up here while “Ask me first” is on.'}
           </p>
         </Paper>
@@ -246,7 +324,7 @@ export default function Review({
                             className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-[5px] border px-2 py-0.5 text-[12px] font-semibold ${g.trash ? 'border-[#e5b8b0] bg-[#fbeae6] text-stamp' : 'border-[#e3cf9b] bg-[#f6ecd0] text-[#5a4520]'}`}
                           >
                             {g.trash ? <TrashIcon /> : <FolderIcon />}
-                            <span className="truncate">{g.trash ? 'Recycle Bin' : g.title}</span>
+                            <span className="truncate">{g.trash ? BIN : goesTo(g.title)}</span>
                           </span>
                         </span>
                         <span className="w-[120px] text-right" onClick={(e) => e.preventDefault()}>
@@ -268,7 +346,7 @@ export default function Review({
                 {chosen.length}
               </Hand>
               of {actionable.length} ticked
-              {chosen.some((p) => p.kind === 'trash') && ' · copies go to the Recycle Bin'}
+              {chosen.some((p) => p.kind === 'trash') && ` · copies go to the ${BIN}`}
             </span>
             <div className="flex gap-2.5">
               {kind === 'inbox' && (
@@ -293,7 +371,7 @@ export default function Review({
         </div>
       )}
 
-      {kind === 'preview' && left.length > 0 && (
+      {kind !== 'inbox' && left.length > 0 && (
         <div className="w-[400px] rotate-[-0.6deg] bg-[#fbeea0] px-5 py-4 text-ink shadow-[0_8px_16px_rgba(0,0,0,.35)]">
           <Hand className="!text-[22px]">Left where they are</Hand>
           <ul className="m-0 mt-2 list-none p-0 text-[13px]">

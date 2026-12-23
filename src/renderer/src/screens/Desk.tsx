@@ -23,10 +23,11 @@ import {
   shelfOf,
   timeAgo,
   useKnown,
-  useLive
+  useLive,
+  BIN
 } from '../lib'
 
-const BIN = '__bin'
+const BIN_SHELF = '__bin'
 
 /** One line on a receipt or in an open folder, with its Undo. */
 function LogLine({
@@ -129,7 +130,7 @@ function LogLine({
 function whereLabel(e: ActivityEntry): string {
   if (e.undoneAt) return `back in ${baseName(folderOf(e.from))}`
   if (e.kind === 'duplicate') return 'a copy, so binned'
-  if (e.kind === 'trashed') return '→ Recycle Bin'
+  if (e.kind === 'trashed') return `→ ${BIN}`
   if (e.kind === 'failed') return 'left alone'
   return e.to ? `→ ${baseName(shelfOf(e.to))}` : ''
 }
@@ -260,7 +261,7 @@ function OpenFolder({
         <h2 className="m-0 font-type text-[20px] font-bold">{title}</h2>
         <span className="truncate text-[13px] text-ink-muted">
           {isBin
-            ? 'Exact copies and old files Tidy sent to the Recycle Bin'
+            ? `Exact copies and old files Tidy sent to the ${BIN}`
             : pathParts(shelf.path, known).join(' › ')}
         </span>
         {!isBin && (
@@ -277,9 +278,7 @@ function OpenFolder({
       <Paper className="px-6 py-4">
         <SheetHead
           title={isBin ? 'Binned' : 'Filed here by Tidy'}
-          aside={
-            isBin ? 'restore them from the Recycle Bin' : `${files(shelf.files)} in the folder now`
-          }
+          aside={isBin ? `restore them from the ${BIN}` : `${files(shelf.files)} in the folder now`}
         />
         {list.length === 0 ? (
           <p className="py-6 text-center text-ink-muted">Nothing yet.</p>
@@ -318,7 +317,7 @@ export default function Desk({ go }: { go: (s: Screen) => void }): React.JSX.Ele
       [],
     [activity]
   )
-  const openShelf = open === BIN ? 'bin' : shelves?.find((s) => samePath(s.path, open ?? ''))
+  const openShelf = open === BIN_SHELF ? 'bin' : shelves?.find((s) => samePath(s.path, open ?? ''))
 
   const summary = status
     ? `${status.today.files} filed today · ${status.week.files} this week` +
@@ -370,7 +369,7 @@ export default function Desk({ go }: { go: (s: Screen) => void }): React.JSX.Ele
                     name="Copies (bin)"
                     count={`${formatBytes(binned.reduce((n, e) => n + e.size, 0))} freed`}
                     tab={((shelves?.length ?? 0) % 3) as 0 | 1 | 2}
-                    onClick={() => setOpen(BIN)}
+                    onClick={() => setOpen(BIN_SHELF)}
                   />
                 )}
               </div>

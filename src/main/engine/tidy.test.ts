@@ -247,13 +247,18 @@ describe('Tidy', () => {
 
   it('refuses the Windows drive, the user folder or system folders', async () => {
     // known.home sits on the same drive as the test folders, so that drive counts as the Windows one.
-    expect(unsafeFolder(path.parse(known.home).root, known)).toMatch(/whole Windows drive/)
+    expect(unsafeFolder(path.parse(known.home).root, known)).toMatch(/whole system drive/)
     if (process.platform === 'win32') {
       const other = path.parse(known.home).root.toUpperCase().startsWith('C') ? 'D:\\' : 'C:\\'
       expect(unsafeFolder(other, known)).toBeNull()
+      expect(unsafeFolder('C:\\Windows\\System32', known)).toMatch(/system/)
+    } else {
+      for (const p of ['/System/x', '/Applications', '/private/var/x', '/Users/me/Library/Mail'])
+        expect(unsafeFolder(p, known)).toMatch(/system/)
+      expect(unsafeFolder('/Users/me/Library/CloudStorage/Drive', known)).toBeNull()
+      expect(unsafeFolder('/Volumes/USB', known)).toBeNull()
     }
     expect(unsafeFolder(known.home, known)).toMatch(/user folder/)
-    expect(unsafeFolder('C:\\Windows\\System32', known)).toMatch(/system/)
     expect(unsafeFolder(known.downloads, known)).toBeNull()
     const tidy = makeTidy()
     await expect(
@@ -282,7 +287,7 @@ describe('watching', () => {
 
   it('sorts a new download once it settles, and skips it while partial', async () => {
     const tidy = makeTidy()
-    await tidy.saveSettings({ ...tidy.settings, settleSeconds: 1, paused: false })
+    await tidy.saveSettings({ ...tidy.settings, autoSort: true, settleSeconds: 1, paused: false })
     tidy.start()
     const partial = put(known.downloads, 'slides.pptx.crdownload', 'data')
     await new Promise((r) => setTimeout(r, 1500))
@@ -295,7 +300,13 @@ describe('watching', () => {
 
   it('holds new files in the inbox in ask mode', async () => {
     const tidy = makeTidy()
-    await tidy.saveSettings({ ...tidy.settings, settleSeconds: 1, paused: false, mode: 'ask' })
+    await tidy.saveSettings({
+      ...tidy.settings,
+      autoSort: true,
+      settleSeconds: 1,
+      paused: false,
+      mode: 'ask'
+    })
     tidy.start()
     put(known.downloads, 'cv.docx')
     await waitFor(() => tidy.inbox().length === 1)
@@ -349,7 +360,13 @@ describe('sorting by what a file is about', () => {
 
   it('holds an unclear one in the in-tray even when filing right away', async () => {
     const tidy = makeTidy()
-    await tidy.saveSettings({ ...tidy.settings, topics, settleSeconds: 1, paused: false })
+    await tidy.saveSettings({
+      ...tidy.settings,
+      topics,
+      autoSort: true,
+      settleSeconds: 1,
+      paused: false
+    })
     tidy.start()
     put(known.downloads, 'week 4 notes.txt', 'network database query router lecture')
     const end = Date.now() + 6000
@@ -380,6 +397,156 @@ describe('undoing a whole clean-up', () => {
   })
 })
 
+describe('sorting only when asked', () => {
+  const pause = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+
+  it('does not touch new files unless automatic sorting is on', async () => {
+    const tidy = makeTidy()
+    expect(tidy.settings.autoSort).toBe(false)
+    await tidy.saveSettings({ ...tidy.settings, settleSeconds: 1, paused: false })
+    tidy.start()
+    const p = put(known.downloads, 'new.pdf')
+    await pause(2000)
+    expect(existsSync(p)).toBe(true)
+    expect(tidy.inbox()).toEqual([])
+    await tidy.stop()
+  })
+
+  it('turns automatic sorting off for settings saved before the choice existed', () => {
+    mkdirSync(path.join(root, 'data'), { recursive: true })
+    writeFileSync(path.join(root, 'data', 'settings.json'), JSON.stringify({ mode: 'auto' }))
+    expect(makeTidy().settings.autoSort).toBe(false)
+  })
+
+  it('does not take a file that was only opened for a new one', async () => {
+    const old = put(known.downloads, 'old.pdf')
+    const past = new Date('2020-01-01')
+    await fs.utimes(old, past, past)
+    const tidy = makeTidy()
+    await tidy.saveSettings({
+      ...tidy.settings,
+      autoSort: true,
+      settleSeconds: 1,
+      paused: false,
+      contentSort: false
+    })
+    await fs.utimes(old, new Date(), past)
+    readFileSync(old)
+    await pause(2000)
+    expect(existsSync(old)).toBe(true)
+    writeFileSync(old, 'new contents')
+    await pause(2500)
+    expect(existsSync(old)).toBe(false)
+    await tidy.stop()
+  })
+
+  it('sorts only the folder that was picked, including files put back earlier', async () => {
+    const tidy = makeTidy()
+    const sortTo = path.join(root, 'drive')
+    await tidy.saveSettings({ ...tidy.settings, sortTo })
+    const folder = path.join(root, 'elsewhere')
+    mkdirSync(folder)
+    put(folder, 'Quantum Algorithms Report.pdf')
+    const other = put(known.downloads, 'b.pdf')
+    await tidy.apply(await tidy.preview(folder))
+    expect(
+      existsSync(path.join(sortTo, 'Quantum Computing', 'Reports', 'Quantum Algorithms Report.pdf'))
+    ).toBe(true)
+    expect(existsSync(other)).toBe(true)
+    await tidy.undoAll()
+    expect((await tidy.preview(folder)).map((p) => p.kind)).toEqual(['move'])
+    await tidy.stop()
+  })
+
+  it('accepts a whole drive as the place to sort into', async () => {
+    const tidy = makeTidy()
+    const drive = path.parse(root).root
+    await tidy.saveSettings({ ...tidy.settings, sortTo: drive })
+    const folder = path.join(root, 'elsewhere')
+    mkdirSync(folder)
+    put(folder, 'ML_Report.pdf')
+    const [plan] = await tidy.preview(folder)
+    expect(plan.kind === 'move' && plan.to).toBe(
+      path.join(drive, 'Machine Learning', 'Reports', 'ML_Report.pdf')
+    )
+    await tidy.stop()
+  })
+
+  it('refuses to sort a code project', async () => {
+    const folder = path.join(root, 'app')
+    mkdirSync(folder)
+    put(folder, 'package.json')
+    await expect(makeTidy().preview(folder)).rejects.toThrow('code project')
+  })
+})
+
+describe('learning from what is written in a file', () => {
+  it('sends files that read like one you moved to the same folder', async () => {
+    const tidy = makeTidy()
+    await tidy.saveSettings({ ...tidy.settings, sortTo: path.join(root, 'drive') })
+    const folder = path.join(root, 'elsewhere')
+    const mine = path.join(root, 'Garden')
+    mkdirSync(folder)
+    const soil = 'fertilizer harvest irrigation seedling compost greenhouse crops rainfall '
+    put(folder, 'aaa.txt', soil.repeat(6))
+    put(
+      folder,
+      'zzz.txt',
+      'wedding guests seating dinner music flowers photographer venue '.repeat(6)
+    )
+    const plans = await tidy.preview(folder)
+    const first = plans.find((p) => p.file.name === 'aaa.txt')!
+    await tidy.apply([
+      {
+        kind: 'move',
+        file: first.file,
+        to: path.join(mine, 'aaa.txt'),
+        ruleId: 'chosen',
+        ruleName: 'Where you put it'
+      }
+    ])
+    put(folder, 'qqq.txt', (soil + 'tomato ').repeat(5))
+    const next = await tidy.preview(folder)
+    const to = (n: string): string | undefined => {
+      const p = next.find((x) => x.file.name === n)
+      return p?.kind === 'move' ? path.dirname(p.to) : undefined
+    }
+    expect(to('qqq.txt')).toBe(mine)
+    expect(to('zzz.txt')).not.toBe(mine)
+    await tidy.stop()
+  })
+})
+
+describe('undoing everything', () => {
+  it('puts back files sorted at different times, and counts the ones it cannot', async () => {
+    const tidy = makeTidy()
+    await tidy.saveSettings({ ...tidy.settings, contentSort: false })
+    for (const name of ['a.pdf', 'b.zip', 'c.pdf']) {
+      put(known.downloads, name)
+      await tidy.apply(await tidy.preview())
+    }
+    expect(tidy.status().undoable).toBe(3)
+    rmSync(path.join(known.downloads, 'PDFs', 'c.pdf'))
+    expect(await tidy.undoAll()).toEqual({ undone: 2, failed: 1 })
+    expect(existsSync(path.join(known.downloads, 'a.pdf'))).toBe(true)
+    expect(existsSync(path.join(known.downloads, 'b.zip'))).toBe(true)
+    expect((await tidy.preview()).every((p) => p.kind === 'none')).toBe(true)
+    await tidy.stop()
+  })
+
+  it('returns a file moved twice to where it first was', async () => {
+    const tidy = makeTidy()
+    await tidy.saveSettings({ ...tidy.settings, contentSort: false })
+    put(known.downloads, 'a.pdf')
+    const [entry] = await tidy.apply(await tidy.preview())
+    await tidy.refile(entry.id, path.join(known.documents, 'Mine'))
+    expect(await tidy.undoAll()).toEqual({ undone: 2, failed: 0 })
+    expect(existsSync(path.join(known.downloads, 'a.pdf'))).toBe(true)
+    expect(tidy.status().undoable).toBe(0)
+    await tidy.stop()
+  })
+})
+
 describe('chat app folders', () => {
   it('watches Telegram Desktop inside Downloads and files as if it were Downloads', async () => {
     const tg = path.join(known.downloads, 'Telegram Desktop')
@@ -388,6 +555,7 @@ describe('chat app folders', () => {
     await tidy.saveSettings({
       ...tidy.settings,
       contentSort: false,
+      autoSort: true,
       settleSeconds: 1,
       paused: false
     })

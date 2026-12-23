@@ -9,6 +9,7 @@ export const CHANNELS: Record<Invokable, string> = {
   activity: 'tidy:activity',
   undo: 'tidy:undo',
   undoBatch: 'tidy:undo-batch',
+  undoAll: 'tidy:undo-all',
   refile: 'tidy:refile',
   preview: 'tidy:preview',
   apply: 'tidy:apply',
@@ -17,6 +18,7 @@ export const CHANNELS: Record<Invokable, string> = {
   dismissInbox: 'tidy:dismiss-inbox',
   testRule: 'tidy:test-rule',
   pickFolder: 'tidy:pick-folder',
+  drives: 'tidy:drives',
   scanDrive: 'tidy:scan-drive',
   scanSpace: 'tidy:scan-space',
   search: 'tidy:search',
@@ -35,4 +37,13 @@ export const EVENTS = {
 } as const
 
 export type Screen =
-  'home' | 'preview' | 'inbox' | 'rules' | 'folders' | 'settings' | 'drive' | 'space' | 'search'
+  | 'home'
+  | 'preview'
+  | 'folder'
+  | 'inbox'
+  | 'rules'
+  | 'folders'
+  | 'settings'
+  | 'drive'
+  | 'space'
+  | 'search'

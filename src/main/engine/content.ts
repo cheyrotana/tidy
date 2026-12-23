@@ -30,7 +30,7 @@ export const DEFAULT_TYPES: WordList[] = [
 ]
 
 /** Files whose text Tidy can read. Every other file is judged by its name. */
-export const READABLE = new Set(['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'csv'])
+export const READABLE = new Set(['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'csv', 'ipynb', 'zip'])
 
 const MAX_TEXT = 12_000
 
@@ -52,6 +52,17 @@ export async function readText(filePath: string, ext: string): Promise<string> {
       }
     }
     const data = new Uint8Array(await fs.readFile(filePath))
+    if (ext === 'ipynb') return notebookText(new TextDecoder().decode(data)).slice(0, MAX_TEXT)
+    if (ext === 'zip') {
+      const names: string[] = []
+      unzipSync(data, {
+        filter: (f) => {
+          names.push(f.name)
+          return false
+        }
+      })
+      return names.join('\n').slice(0, MAX_TEXT)
+    }
     if (ext === 'pdf') {
       const { getDocumentProxy } = await import('unpdf')
       const pdf = await getDocumentProxy(data)
@@ -63,7 +74,8 @@ export async function readText(filePath: string, ext: string): Promise<string> {
             .map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : ' ') : ''))
             .join('') + '\n'
       }
-      if (text.replace(/\s/g, '').length < 30) return (await ocr(filePath)).slice(0, MAX_TEXT)
+      if (text.replace(/\s/g, '').length < 30)
+        return ((await ocr(filePath)) || text).slice(0, MAX_TEXT)
       return text.slice(0, MAX_TEXT)
     }
     const parts: Record<string, RegExp> = {
@@ -93,10 +105,15 @@ export async function readText(filePath: string, ext: string): Promise<string> {
   return ''
 }
 
+function notebookText(json: string): string {
+  const { cells } = JSON.parse(json) as { cells?: { source?: string | string[] }[] }
+  return (cells ?? []).map((c) => [c.source ?? ''].flat().join('')).join('\n')
+}
+
 const partNo = (n: string): number => Number(/(\d+)\.xml$/.exec(n)?.[1] ?? 0)
 
 /** Lower case, punctuation to spaces, and "Lab3"/"Assignment2" split into words. */
-const norm = (s: string): string =>
+export const norm = (s: string): string =>
   ' ' +
   s
     .toLowerCase()
@@ -110,7 +127,7 @@ const norm = (s: string): string =>
  * Every word and phrase (up to four words) in a text, with how often it appears. A plural also
  * counts for its singular, so "labs" finds "lab". Built once per file, then looked up per word.
  */
-function phrases(text: string): Map<string, number> {
+export function phrases(text: string): Map<string, number> {
   const words = text.trim().split(' ').filter(Boolean)
   const counts = new Map<string, number>()
   const add = (k: string): void => {
@@ -191,6 +208,7 @@ export function classify(
 }
 
 const JUNK = [
+  /^\S{1,6}~\d+( ?\(\d+\))?$/,
   /^(scan|scanned|img|image|doc|document|file|download|untitled|unnamed|new|photo|dsc|dcim|pxl|vid|cam|wa|attachment|print|output|export|page|telegram)?[\s_-]*\(?\d[\d\s_().-]*\)?$/i,
   /^[a-f0-9-]{16,}$/i,
   /^(document|untitled|unnamed|download|file|new document|new microsoft word document|scan)( ?\(\d+\))?$/i
@@ -209,6 +227,8 @@ function titleLine(text: string): string | null {
     const words = line.split(' ')
     const letters = line.replace(/[^\p{L}]/gu, '').length
     if (words.length < 2 || words.length > 10 || line.length < 6 || line.length > 70) continue
+    if (/\b(in|of|and|the|a|an|is|are|for|to|by|with|on|at|edition)$/i.test(line)) continue
+    if (/^(to|for|dear) |left blank/i.test(line)) continue
     if (letters < line.length * 0.6 || /^(page|p\.)\s*\d/i.test(line)) continue
     return line
   }

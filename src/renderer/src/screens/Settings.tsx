@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { Settings, WordList } from '../../../shared/types'
 import { FolderIcon, OpenIcon, PlusIcon, RulesIcon, TrashIcon } from '../components/icons'
+import SortTo from '../components/SortTo'
 import type { Screen } from '../../../shared/ipc'
 import {
   Button,
@@ -13,7 +14,7 @@ import {
   Sticky,
   Toggle
 } from '../components/ui'
-import { errorText, pathParts, splitList, useKnown, useLive } from '../lib'
+import { errorText, pathParts, splitList, useKnown, useLive, BIN, inside, isMac } from '../lib'
 
 function Row({
   title,
@@ -241,7 +242,9 @@ function LearnedSheet({
             <div className="min-w-0 flex-1">
               <div className="truncate text-[13.5px] font-semibold">{l.folder}</div>
               <div className="truncate text-[12px] text-ink-muted">
-                files named with {l.words.slice(0, 8).join(', ')}
+                {l.words.length > 0 && <>files named with {l.words.slice(0, 8).join(', ')}</>}
+                {l.words.length > 0 && !!l.text?.length && ' · '}
+                {!!l.text?.length && <>about {l.text.slice(0, 6).join(', ')}</>}
               </div>
             </div>
             <Button
@@ -269,7 +272,7 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
   /** The app folders (Telegram Desktop…) watched inside this folder. */
   const apps = (folder: string): string[] =>
     (status?.apps ?? [])
-      .filter((a) => a.toLowerCase().startsWith(folder.toLowerCase().replace(/[\\/]+$/, '') + '\\'))
+      .filter((a) => inside(folder, a) !== null)
       .map((a) => a.split(/[\\/]/).pop() ?? a)
   const known = useKnown()?.folders ?? null
   const [error, setError] = useState<string | null>(null)
@@ -389,51 +392,76 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
             </p>
           </Paper>
 
+          <Paper className="px-6 py-4">
+            <SheetHead title="Where sorted files go" />
+            <p className="mt-1 mb-3 text-[12.5px] text-ink-muted">
+              Sort a folder makes its folders straight on this drive, like D:\Machine Learning.
+            </p>
+            {status && <SortTo value={status.sortTo} onChange={(p) => void set('sortTo', p)} />}
+          </Paper>
+
           <Paper className="px-6 py-4" guide="mode">
             <SheetHead title="When a new file arrives" />
-            <Choice
-              name="mode"
-              value={settings.mode}
-              onChange={(v) => void set('mode', v)}
-              options={[
-                {
-                  id: 'auto',
-                  label: 'File it right away',
-                  hint: 'A short note pops up, and every move can be undone.'
-                },
-                {
-                  id: 'ask',
-                  label: 'Ask me first',
-                  hint: 'New files wait in the in-tray until you say yes.'
-                }
-              ]}
-            />
-            <div className="mt-2">
-              <Row
-                title="Wait before filing"
-                hint="A file must sit unchanged this long, so downloads and copies can finish."
-              >
-                <span className="flex items-center gap-2">
-                  <Input
-                    type="number"
-                    min={1}
-                    max={120}
-                    aria-label="Seconds to wait"
-                    className="!w-[56px] text-center"
-                    defaultValue={settings.settleSeconds}
-                    onBlur={(e) => void set('settleSeconds', Number(e.target.value) || 3)}
-                  />
-                  <span className="text-ink-muted">sec</span>
-                </span>
-              </Row>
-              <Row title="Pause" hint="Nothing is filed while paused. The tray icon can pause too.">
-                <Toggle
-                  checked={settings.paused}
-                  label="Pause Tidy"
-                  onChange={(v) => void set('paused', v)}
+            <Row
+              title="Sort new files automatically"
+              hint="Off: files move only when you press Sort. On: Tidy sorts new files in the folders above."
+            >
+              <Toggle
+                checked={settings.autoSort}
+                label="Sort new files automatically"
+                onChange={(v) => void set('autoSort', v)}
+              />
+            </Row>
+            {settings.autoSort && (
+              <>
+                <Choice
+                  name="mode"
+                  value={settings.mode}
+                  onChange={(v) => void set('mode', v)}
+                  options={[
+                    {
+                      id: 'auto',
+                      label: 'File it right away',
+                      hint: 'A short note pops up, and every move can be undone.'
+                    },
+                    {
+                      id: 'ask',
+                      label: 'Ask me first',
+                      hint: 'New files wait in the in-tray until you say yes.'
+                    }
+                  ]}
                 />
-              </Row>
-            </div>
+                <div className="mt-2">
+                  <Row
+                    title="Wait before filing"
+                    hint="A file must sit unchanged this long, so downloads and copies can finish."
+                  >
+                    <span className="flex items-center gap-2">
+                      <Input
+                        type="number"
+                        min={1}
+                        max={120}
+                        aria-label="Seconds to wait"
+                        className="!w-[56px] text-center"
+                        defaultValue={settings.settleSeconds}
+                        onBlur={(e) => void set('settleSeconds', Number(e.target.value) || 3)}
+                      />
+                      <span className="text-ink-muted">sec</span>
+                    </span>
+                  </Row>
+                  <Row
+                    title="Pause"
+                    hint="Nothing is filed while paused. The tray icon can pause too."
+                  >
+                    <Toggle
+                      checked={settings.paused}
+                      label="Pause Tidy"
+                      onChange={(v) => void set('paused', v)}
+                    />
+                  </Row>
+                </div>
+              </>
+            )}
           </Paper>
         </div>
 
@@ -450,7 +478,7 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
                 {
                   id: 'trash',
                   label: 'Bin the extra copy',
-                  hint: '“report (1).pdf” goes to the Recycle Bin, still recoverable.'
+                  hint: `“report (1).pdf” goes to the ${BIN}, still recoverable.`
                 },
                 {
                   id: 'keep-both',
@@ -462,16 +490,18 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
           </Paper>
 
           <Paper className="px-6 py-2">
-            <Row
-              title="Read pictures and scanned PDFs"
-              hint="Windows’ own text recognition reads photos of documents and scans, on this computer, so they are sorted by what they say."
-            >
-              <Toggle
-                checked={settings.readScans}
-                label="Read pictures and scanned PDFs"
-                onChange={(v) => void set('readScans', v)}
-              />
-            </Row>
+            {!isMac && (
+              <Row
+                title="Read pictures and scanned PDFs"
+                hint="Windows’ own text recognition reads photos of documents and scans, on this computer, so they are sorted by what they say."
+              >
+                <Toggle
+                  checked={settings.readScans}
+                  label="Read pictures and scanned PDFs"
+                  onChange={(v) => void set('readScans', v)}
+                />
+              </Row>
+            )}
             <Row
               title="Give unclear files a clear name"
               hint="scan0042.pdf becomes “Invoice 2291 – 2026-12.pdf”, from what is written in it. Undo puts the old name back."
@@ -509,10 +539,13 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
                 onChange={(v) => void set('notify', v)}
               />
             </Row>
-            <Row title="Start with Windows" hint="Tidy waits quietly in the tray when you sign in.">
+            <Row
+              title={isMac ? 'Start at login' : 'Start with Windows'}
+              hint="Tidy waits quietly in the tray when you sign in."
+            >
               <Toggle
                 checked={settings.runAtLogin}
-                label="Start with Windows"
+                label={isMac ? 'Start at login' : 'Start with Windows'}
                 onChange={(v) => void set('runAtLogin', v)}
               />
             </Row>
@@ -521,8 +554,8 @@ export default function SettingsScreen({ go }: { go: (s: Screen) => void }): Rea
           <div className="rotate-[0.8deg] bg-[#fbeea0] px-5 py-4 text-ink shadow-[0_8px_16px_rgba(0,0,0,.35)]">
             <Hand className="!text-[22px]">Tidy’s promise</Hand>
             <p className="m-0 mt-1 text-[13px] leading-relaxed">
-              Nothing is deleted for good: removed files go to the Recycle Bin. Nothing is
-              overwritten: a taken name gets “(1)”. Nothing leaves this computer.
+              Nothing is deleted for good: removed files go to the {BIN}. Nothing is overwritten: a
+              taken name gets “(1)”. Nothing leaves this computer.
             </p>
           </div>
         </div>
