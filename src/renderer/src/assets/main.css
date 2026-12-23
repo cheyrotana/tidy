@@ -1,37 +1,33 @@
 @import 'tailwindcss';
 
-/*
- * Tidy's look: a desk with real manila folders and paper.
- * Desk = the window. Paper = lists you read and tick. Manila = folders and the main button.
- * Typewriter (Courier Prime) for labels, handwriting (Caveat) for counts and notes, Inter for the rest.
- */
 @theme {
-  --font-sans: 'Inter Variable', 'Noto Sans Khmer', system-ui, sans-serif;
-  --font-type: 'Courier Prime', 'Courier New', monospace;
-  --font-hand: 'Caveat', cursive;
+  --font-sans: 'Gabarito Variable', 'Noto Sans Khmer', system-ui, sans-serif;
+  --font-title: 'Gabarito Variable', 'Noto Sans Khmer', system-ui, sans-serif;
 
-  --color-desk: #2e3a40;
-  --color-desk-deep: #263136;
-  --color-desk-raise: #3a4950;
-  --color-desk-ink: #e9eef1;
-  --color-desk-muted: #aeb9c0;
-  --color-desk-line: #46555c;
+  --color-hero: #31463c;
+  --color-side: #16201c;
+  --color-bg: #1d2925;
+  --color-panel: #25332e;
+  --color-raise: #30413a;
+  --color-raise-hi: #3a4e46;
+  --color-edge: #4a6057;
+  --color-line: #34453e;
+  --color-field: #19231f;
 
-  --color-manila: #f3d892;
-  --color-manila-mid: #e8c574;
-  --color-manila-dark: #d4ad62;
+  --color-text: #e7eadd;
+  --color-muted: #a5b5aa;
+  --color-ink: #1c241f;
 
-  --color-paper: #e2d8c2;
-  --color-paper-line: #cfc2a6;
-  --color-paper-dash: #b3a586;
-  --color-paper-rule: #d2c7ae;
-  --color-ink: #2b2416;
-  --color-ink-muted: #6d6250;
-  --color-pen: #2b56a8;
-  --color-pen-strong: #1d3f80;
-  --color-stamp: #b0362a;
-  --color-go: #7fd88a;
-  --color-steel: #a3acb4;
+  --color-accent: #f1cd75;
+  --color-accent-hi: #f7dc97;
+  --color-accent-edge: #d4ad55;
+  --color-accent-wash: #37402f;
+
+  --color-bad: #ffb09e;
+  --color-bad-bg: #452f2b;
+  --color-bad-hi: #573a35;
+  --color-bad-edge: #75493f;
+  --color-ok: #9ed79b;
 }
 
 html,
@@ -41,9 +37,8 @@ body,
 }
 
 body {
-  @apply bg-desk text-desk-ink text-sm leading-normal antialiased select-none;
-  background-image: radial-gradient(ellipse at 28% 18%, #3a4950 0, #2e3a40 58%, #263136 100%);
-  background-attachment: fixed;
+  @apply bg-bg text-text text-sm leading-normal antialiased select-none;
+  color-scheme: dark;
 }
 
 input,
@@ -52,108 +47,373 @@ textarea,
   @apply select-text;
 }
 
-:focus-visible {
-  outline: 2px solid var(--color-manila);
-  outline-offset: 2px;
-}
-.on-paper :focus-visible {
-  outline-color: var(--color-pen);
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
 }
 
-/* The window's top strip is where it is dragged from. */
 .drag {
   -webkit-app-region: drag;
 }
-.drag button,
-.drag a,
-.drag input {
+.drag button {
   -webkit-app-region: no-drag;
 }
 
-/* A sheet of paper. */
-.paper {
-  background: var(--color-paper);
-  color: var(--color-ink);
-  border-radius: 2px;
-  box-shadow:
-    0 1px 2px rgb(0 0 0 / 0.25),
-    0 10px 22px rgb(0 0 0 / 0.3);
+.check {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex-shrink: 0;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border: 1.5px solid #6d857a;
+  border-radius: 5px;
+  background: var(--color-field);
+  cursor: pointer;
 }
-.ruled {
-  background-image: repeating-linear-gradient(
-    transparent 0 25px,
-    var(--color-paper-rule) 25px 26px
-  );
+.check:hover {
+  border-color: var(--color-accent);
+}
+.check:checked,
+.check:indeterminate {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+}
+.check[type='radio'] {
+  border-radius: 50%;
+}
+.check:checked::before {
+  content: '';
+  width: 5px;
+  height: 9px;
+  margin-top: -2px;
+  border: solid var(--color-ink);
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+.check[type='radio']:checked::before {
+  width: 7px;
+  height: 7px;
+  margin: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--color-ink);
+}
+.check:indeterminate::before {
+  content: '';
+  width: 9px;
+  height: 2px;
+  background: var(--color-ink);
 }
 
-/* A manila folder, drawn: tab, back, two sheets, front flap. */
-.folder {
-  position: relative;
-  display: block;
-  width: 100%;
-  aspect-ratio: 196 / 150;
-  border: 0;
-  padding: 0;
-  background: transparent;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-  transition: transform 0.15s ease;
+@keyframes falling {
+  0% {
+    transform: translateY(-130px) rotate(var(--tilt));
+  }
+  28%,
+  62% {
+    transform: translateY(18px) rotate(calc(var(--tilt) * -0.5));
+  }
+  100% {
+    transform: translateY(125px);
+  }
 }
-.folder:hover,
-.folder[aria-current='true'] {
-  transform: translateY(-5px);
-}
-.folder > .tab {
+.falling {
   position: absolute;
   top: 0;
-  width: 39%;
-  height: 15%;
-  border-radius: 8px 8px 0 0;
-  background: var(--back, var(--color-manila-dark));
+  overflow: hidden;
+  border-radius: 13px;
+  transform: translateY(18px) rotate(calc(var(--tilt) * -0.5));
+  animation: falling 6s cubic-bezier(0.5, 0, 0.6, 1) infinite;
 }
-.folder > .back {
+.block-pane {
+  position: relative;
+  flex: 1 1 0;
+  margin-left: -22px;
+  overflow: hidden;
+  border-radius: 26px 0 0 26px;
+  color: var(--color-ink);
+  transition: flex-grow 0.8s cubic-bezier(0.3, 1, 0.4, 1);
+}
+.block-art {
   position: absolute;
-  inset: 11% 0 0 0;
-  border-radius: 3px 8px 6px 6px;
-  background: var(--back, var(--color-manila-dark));
+  bottom: 26px;
+  left: 50%;
+  transform-origin: 50% 100%;
+  transition: transform 0.8s cubic-bezier(0.3, 1.1, 0.4, 1);
 }
-.folder > .sheet {
+
+@keyframes saved {
+  0% {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  15%,
+  70% {
+    transform: none;
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+.saved {
+  animation: saved 1.8s cubic-bezier(0.3, 1.3, 0.5, 1) forwards;
+}
+@keyframes trail {
+  to {
+    background-position-x: 12px;
+  }
+}
+.trail {
+  height: 4px;
+  background: radial-gradient(circle, var(--color-accent) 2px, transparent 2.4px) 0 0 / 12px 4px;
+  animation: trail 0.7s linear infinite;
+}
+@keyframes scene-sweep {
+  0%,
+  100% {
+    transform: translate(4px, 20px);
+  }
+  50% {
+    transform: translate(98px, 14px);
+  }
+}
+@keyframes scene-drop {
+  from {
+    transform: translateY(-34px);
+    opacity: 0;
+  }
+}
+@keyframes scene-rise {
+  from {
+    transform: translateY(34px);
+  }
+}
+@keyframes scene-tick {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+@keyframes scene-shake {
+  20%,
+  60% {
+    transform: rotate(-5deg);
+  }
+  40%,
+  80% {
+    transform: rotate(5deg);
+  }
+}
+@keyframes scene-lift {
+  50% {
+    transform: translateY(-6px);
+  }
+}
+.scene-sweep {
+  transform: translate(50px, 14px);
+  animation: scene-sweep 2.6s ease-in-out infinite;
+}
+.scene-drop {
+  animation: scene-drop 0.55s cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+.scene-rise {
+  animation: scene-rise 0.55s cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+}
+.scene-tick {
+  stroke-dasharray: 1;
+  animation: scene-tick 0.35s ease-out 0.45s backwards;
+}
+.scene-shake {
+  transform-origin: 70px 90px;
+  animation: scene-shake 0.5s ease-in-out 0.15s;
+}
+.scene-lift {
+  animation: scene-lift 2.6s ease-in-out infinite;
+}
+
+.file-tile {
+  flex-shrink: 0;
+  overflow: hidden;
+  border-radius: 4.5px;
+  fill: currentColor;
+}
+.file-tile > * {
+  transition:
+    fill 0.25s,
+    color 0.25s,
+    transform 0.25s cubic-bezier(0.3, 1.2, 0.5, 1);
+}
+
+.stack-folder {
   position: absolute;
-  left: 8%;
-  right: 8%;
-  top: 16%;
-  height: 47%;
-  border-radius: 2px;
-  background: repeating-linear-gradient(#ece4d2 0 9px, #d6ccb6 9px 10px);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  left: 0;
+  right: 0;
+  height: 100%;
+  transition: transform 0.6s cubic-bezier(0.3, 1.2, 0.5, 1);
 }
-.folder > .front {
+.stack-page {
   position: absolute;
-  inset: 28% 0 0 0;
-  border-radius: 4px 4px 7px 7px;
-  background: var(--front, linear-gradient(#f5dc9c, #e8c574));
-  box-shadow:
-    0 12px 20px rgb(0 0 0 / 0.38),
-    inset 0 1px 0 rgb(255 255 255 / 0.55);
+  top: 0;
+  width: 108px;
+  height: 140px;
+  overflow: hidden;
+  border-radius: 10px;
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.22);
+  transition: transform 0.55s cubic-bezier(0.3, 1.3, 0.5, 1);
 }
-.folder > .label {
+
+.nav-item {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  padding: 0 26px;
+  font-family: var(--font-title);
+  font-size: 17px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  color: var(--color-muted);
+  cursor: pointer;
+  transition:
+    height 0.3s cubic-bezier(0.3, 1.3, 0.5, 1),
+    font-size 0.3s cubic-bezier(0.3, 1.3, 0.5, 1),
+    color 0.15s;
+}
+.nav-item:hover {
+  color: var(--color-text);
+}
+.nav-block {
   position: absolute;
-  left: 7%;
-  right: 18%;
-  top: 41%;
-  padding: 6px 10px 5px;
-  background: #efe7d5;
-  border-radius: 2px;
-  box-shadow: 0 1px 1px rgb(0 0 0 / 0.15);
+  left: 12px;
+  right: 12px;
+  height: 54px;
+  margin-top: 3px;
+  border-radius: 14px;
+  background: var(--color-accent);
+  transition: top 0.38s cubic-bezier(0.3, 1.25, 0.5, 1);
 }
-.folder.empty > .back,
-.folder.empty > .tab {
-  background: transparent;
-  border: 2px dashed var(--color-desk-line);
+.nav-item[aria-current] {
+  height: 60px;
+  font-size: 25px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  color: var(--color-ink);
 }
-.folder.empty > .front {
-  background: transparent;
-  border: 2px dashed var(--color-desk-line);
-  box-shadow: none;
+.trail-off {
+  height: 4px;
+  background: radial-gradient(circle, #4f665c 2px, transparent 2.4px) 0 0 / 12px 4px;
+}
+.no-spin::-webkit-inner-spin-button {
+  display: none;
+}
+@keyframes map-in {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+}
+.map {
+  animation: map-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) backwards !important;
+}
+@keyframes belt {
+  to {
+    background-position-x: 34px;
+  }
+}
+.belt {
+  position: absolute;
+  top: 126px;
+  right: 0;
+  left: 0;
+  height: 16px;
+  background: repeating-linear-gradient(90deg, #3f544b 0 26px, #30413a 26px 34px);
+  background-size: 34px 100%;
+  animation: belt 0.45s linear infinite;
+}
+.tab-block {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: calc(50% - 6px);
+  border-radius: 20px;
+  background: var(--color-accent);
+  transition: left 0.38s cubic-bezier(0.3, 1.25, 0.5, 1);
+}
+.runner {
+  position: absolute;
+  top: 0;
+  left: 14px;
+  z-index: 5;
+  pointer-events: none;
+  transition:
+    transform 0.7s cubic-bezier(0.5, 0.1, 0.2, 1),
+    opacity 0.2s;
+}
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, 0));
+  }
+}
+.page > :not(.parts),
+.parts > * {
+  animation: page-in 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.page > :nth-child(2),
+.parts > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.page > :nth-child(n + 3),
+.parts > :nth-child(n + 3) {
+  animation-delay: 0.08s;
+}
+[data-way='down'] {
+  --from-x: 0;
+  --from-y: 48px;
+}
+[data-way='up'] {
+  --from-x: 0;
+  --from-y: -48px;
+}
+[data-way='in'] {
+  --from-x: 72px;
+  --from-y: 0;
+}
+[data-way='out'] {
+  --from-x: -72px;
+  --from-y: 0;
+}
+
+.quiet-scroll {
+  scrollbar-width: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .falling,
+  .trail,
+  .map,
+  .belt,
+  .page > *,
+  .parts > *,
+  [class^='scene-'] {
+    animation: none !important;
+  }
+  * {
+    transition-duration: 0s !important;
+  }
+}
+
+::-webkit-scrollbar {
+  width: 12px;
+}
+::-webkit-scrollbar-thumb {
+  border: 3px solid transparent;
+  border-radius: 6px;
+  background: var(--color-raise-hi) content-box;
 }

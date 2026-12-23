@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { DriveSkip, FileInfo, Plan, WordList } from '../../shared/types'
-import { CATEGORY_LABELS, categoryOf } from './classify'
+import { CATEGORY_LABELS, categoryOf } from '../../shared/classify'
 import { canRead, classify, nameHas, readText } from './content'
 import { fileInfo } from './plan'
 

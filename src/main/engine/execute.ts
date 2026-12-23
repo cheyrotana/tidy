@@ -4,7 +4,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { BIN } from './platform'
 import type { ActivityEntry, Plan, Settings } from '../../shared/types'
-import { splitName } from './classify'
+import { splitName } from '../../shared/classify'
 
 export interface ExecutorDeps {
   /** Send to the Recycle Bin / Trash. Never a permanent delete. */

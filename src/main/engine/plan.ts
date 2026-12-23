@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Condition, FileInfo, Plan, Rule, Settings } from '../../shared/types'
-import { categoryOf, splitName } from './classify'
+import { categoryOf, splitName } from '../../shared/classify'
 import { destinationFolder, renamed, type KnownFolders } from './template'
 
 const DAY = 24 * 60 * 60 * 1000

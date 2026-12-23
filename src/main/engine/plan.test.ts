@@ -1,7 +1,7 @@
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import type { Rule, Settings } from '../../shared/types'
-import { categoryOf, splitName } from './classify'
+import { categoryOf, splitName } from '../../shared/classify'
 import { defaultRules } from './defaults'
 import { fileInfo, planFile } from './plan'
 import {

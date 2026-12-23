@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { Category } from '../../shared/types'
-import { CATEGORY_LABELS } from './classify'
+import { CATEGORY_LABELS } from '../../shared/classify'
 
 /** The user's standard folders, resolved by the main process (app.getPath). */
 export type KnownFolders = Record<

@@ -1,38 +1,35 @@
+import { useState } from 'react'
 import type {
   ButtonHTMLAttributes,
-  CSSProperties,
   InputHTMLAttributes,
   ReactNode,
   SelectHTMLAttributes
 } from 'react'
+import { BIN } from '../lib'
+import { FolderGlyph } from './FileTile'
+import Scene from './Scene'
+import { DownIcon, TrashIcon, UpIcon } from './icons'
 
-/*
- * One button design for the whole app. Every button is a real button: the same rounded
- * shape, a border and a slight raised edge, an icon beside its label. It looks the same on
- * the dark desk and on paper. Never plain coloured text.
- *
- * primary:   the main action of an area (manila). At most one per area.
- * secondary: everything else (cream).
- * danger:    removes something (red tint).
- */
-type Variant = 'primary' | 'secondary' | 'danger'
-type Size = 'md' | 'sm'
+type Variant = 'ink' | 'tint' | 'primary' | 'secondary' | 'danger'
+type Size = 'round' | 'lg' | 'md' | 'sm'
 
 const BASE =
-  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border font-semibold whitespace-nowrap transition-colors shadow-[0_1px_0_rgba(0,0,0,.22)] active:translate-y-px active:shadow-none disabled:cursor-default disabled:opacity-45 disabled:active:translate-y-0'
+  'inline-flex shrink-0 cursor-pointer items-center justify-center gap-2 border transition-colors active:translate-y-px disabled:cursor-default disabled:opacity-45 disabled:active:translate-y-0'
 
 const VARIANT: Record<Variant, string> = {
-  primary: 'border-[#c9a356] bg-manila text-ink hover:bg-[#f8e3aa] disabled:hover:bg-manila',
-  secondary:
-    'border-[#bfb194] bg-[#ece3cf] text-ink hover:bg-[#f2eadb] disabled:hover:bg-[#ece3cf]',
-  danger: 'border-[#e3b1a9] bg-[#fbeeeb] text-stamp hover:bg-[#f8dcd6] disabled:hover:bg-[#fbeeeb]'
+  ink: 'border-ink bg-ink text-accent enabled:hover:bg-[#33403a]',
+  tint: 'border-ink/20 bg-ink/10 text-ink enabled:hover:bg-ink/20',
+  primary: 'border-accent-edge bg-accent text-ink enabled:hover:bg-accent-hi',
+  secondary: 'border-edge bg-raise text-text enabled:hover:bg-raise-hi',
+  danger: 'border-bad-edge bg-bad-bg text-bad enabled:hover:bg-bad-hi'
 }
 
 const SIZE: Record<Size, string> = {
-  md: 'h-10 px-4 text-[14px]',
-  sm: 'h-8 px-3 text-[13px]'
+  round: 'size-16 rounded-full [&_svg]:size-7',
+  lg: 'size-14 rounded-2xl [&_svg]:size-6',
+  md: 'size-11 rounded-xl [&_svg]:size-5',
+  sm: 'size-8 rounded-[9px]'
 }
-const ICON_ONLY: Record<Size, string> = { md: 'h-10 w-10 px-0', sm: 'h-8 w-8 px-0' }
 
 export function Button({
   variant = 'secondary',
@@ -40,51 +37,36 @@ export function Button({
   icon,
   label,
   className = '',
-  children,
   ...props
-}: ButtonHTMLAttributes<HTMLButtonElement> & {
+}: Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'title'> & {
   variant?: Variant
   size?: Size
-  icon?: ReactNode
-  /** For an icon-only button: what it does, read out and shown on hover. */
-  label?: string
+  icon: ReactNode
+  label: string
 }): React.JSX.Element {
-  const iconOnly = !children && !!icon
   return (
     <button
       type="button"
       aria-label={label}
-      className={`${BASE} ${VARIANT[variant]} ${iconOnly ? `group relative ${ICON_ONLY[size]}` : SIZE[size]} ${className}`}
+      data-tip={label}
+      className={`${BASE} ${VARIANT[variant]} ${SIZE[size]} ${className}`}
       {...props}
     >
       {icon}
-      {children}
-      {/* Icon-only buttons say what they do on hover and on keyboard focus. */}
-      {iconOnly && label && (
-        <span
-          aria-hidden="true"
-          className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 -translate-x-1/2 translate-y-1 rounded-md bg-ink px-2 py-1 text-[12px] font-medium whitespace-nowrap text-paper opacity-0 shadow-[0_4px_10px_rgba(0,0,0,.3)] transition group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100"
-        >
-          {label}
-        </span>
-      )}
     </button>
   )
 }
 
-/** An on/off choice in the same shape as a button: filled manila while on. */
 export function Chip({
   on,
   onClick,
   children,
-  title,
-  mono
+  title
 }: {
   on?: boolean
   onClick: () => void
   children: ReactNode
   title?: string
-  mono?: boolean
 }): React.JSX.Element {
   return (
     <button
@@ -92,77 +74,66 @@ export function Chip({
       aria-pressed={on}
       title={title}
       onClick={onClick}
-      className={`${BASE} h-8 px-3 text-[12.5px] ${mono ? 'font-type font-bold' : ''} ${
-        on ? VARIANT.primary : VARIANT.secondary
-      }`}
+      className={`${BASE} h-8 rounded-[9px] px-3 text-[13px] font-semibold whitespace-nowrap ${on ? VARIANT.primary : VARIANT.secondary}`}
     >
       {children}
     </button>
   )
 }
 
-/** A sheet of paper. `ruled` adds faint lines like a notepad. */
-export function Paper({
+export function Options<T extends string>({
+  name,
+  value,
+  options,
+  onChange
+}: {
+  name: string
+  value: T
+  options: { id: T; label: string; icon?: ReactNode }[]
+  onChange: (v: T) => void
+}): React.JSX.Element {
+  return (
+    <div
+      role="radiogroup"
+      aria-label={name}
+      className="flex flex-wrap gap-1 rounded-xl bg-field p-1"
+    >
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          role="radio"
+          aria-checked={o.id === value}
+          onClick={() => onChange(o.id)}
+          className={`flex h-8 cursor-pointer items-center gap-2 rounded-lg px-3 text-[13.5px] font-semibold whitespace-nowrap transition-colors ${
+            o.id === value ? 'bg-accent text-ink' : 'text-muted hover:bg-raise hover:text-text'
+          }`}
+        >
+          {o.icon}
+          {o.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+export function Panel({
   children,
   className = '',
-  style,
-  ruled,
   guide
 }: {
   children: ReactNode
   className?: string
-  style?: CSSProperties
-  ruled?: boolean
-  /** A name the in-app guide uses to point at this sheet. */
   guide?: string
 }): React.JSX.Element {
   return (
-    <section
-      className={`paper on-paper ${ruled ? 'ruled' : ''} ${className}`}
-      style={style}
-      data-guide={guide}
-    >
+    <section className={`rounded-2xl bg-panel ${className}`} data-guide={guide}>
       {children}
     </section>
   )
 }
 
-/** "JUST FILED ............ 22 DEC" at the top of a sheet. */
-export function SheetHead({
-  title,
-  aside,
-  as: Tag = 'h2'
-}: {
-  title: ReactNode
-  aside?: ReactNode
-  as?: 'h1' | 'h2' | 'h3'
-}): React.JSX.Element {
-  return (
-    <div className="flex items-baseline justify-between gap-4 border-b border-dashed border-paper-dash pb-2">
-      <Tag className="m-0 font-type text-[15px] font-bold tracking-wide uppercase">{title}</Tag>
-      {aside && <span className="font-type text-[12px] text-ink-muted">{aside}</span>}
-    </div>
-  )
-}
-
-/** Handwriting, for counts and little notes. */
-export function Hand({
-  children,
-  className = '',
-  tone = 'pen'
-}: {
-  children: ReactNode
-  className?: string
-  tone?: 'pen' | 'stamp' | 'desk'
-}): React.JSX.Element {
-  const color = { pen: 'text-pen', stamp: 'text-stamp', desk: 'text-manila' }[tone]
-  return (
-    <span className={`font-hand text-[19px] leading-none ${color} ${className}`}>{children}</span>
-  )
-}
-
-/** Title and line under it, on the desk. */
-export function DeskTitle({
+export function PageHead({
   title,
   children,
   actions
@@ -172,84 +143,28 @@ export function DeskTitle({
   actions?: ReactNode
 }): React.JSX.Element {
   return (
-    <header className="flex items-end justify-between gap-6">
-      <div>
-        <h1 className="m-0 text-[22px] font-semibold tracking-tight text-desk-ink">{title}</h1>
-        {children && <p className="mt-1 max-w-[620px] text-[13.5px] text-desk-muted">{children}</p>}
+    <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+      <div className="min-w-[280px] flex-1">
+        <h1 className="m-0 font-title text-[34px] leading-tight font-extrabold tracking-[-0.02em] break-words">
+          {title}
+        </h1>
+        {children && (
+          <div className="mt-1.5 max-w-[64ch] text-[14px] text-pretty text-muted">{children}</div>
+        )}
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {actions && <div className="flex flex-wrap items-center gap-2 pt-1">{actions}</div>}
     </header>
-  )
-}
-
-/** A manila folder with a typed label. `look="bin"` is the grey one for copies. */
-export function Folder({
-  name,
-  count,
-  tab = 0,
-  current,
-  look,
-  onClick,
-  empty
-}: {
-  name: string
-  count: ReactNode
-  tab?: 0 | 1 | 2
-  current?: boolean
-  look?: 'bin'
-  onClick?: () => void
-  empty?: boolean
-}): React.JSX.Element {
-  const style =
-    look === 'bin'
-      ? ({ '--front': 'linear-gradient(#d3d9de,#b9c1c8)', '--back': '#a3acb4' } as CSSProperties)
-      : undefined
-  return (
-    <button
-      type="button"
-      className={`folder ${empty ? 'empty' : ''}`}
-      style={style}
-      aria-current={current ? 'true' : undefined}
-      aria-label={empty ? name : `Open ${name}, ${typeof count === 'string' ? count : ''}`}
-      onClick={onClick}
-      disabled={empty}
-    >
-      <span className="tab" style={{ left: `${tab * 30.5}%` }} />
-      <span className="back" />
-      {!empty && (
-        <>
-          <span
-            className="sheet"
-            style={{ transform: 'rotate(-3deg)', left: '11%', right: '6%' }}
-          />
-          <span className="sheet" style={{ transform: 'rotate(2deg)', top: '19%' }} />
-        </>
-      )}
-      <span className="front" />
-      {!empty ? (
-        <span className="label">
-          <span className="block truncate font-type text-[15px] font-bold text-ink">{name}</span>
-          <span className="block font-hand text-[19px] leading-none text-pen">{count}</span>
-        </span>
-      ) : (
-        <span className="absolute inset-x-0 top-[52%] text-center font-hand text-[18px] text-desk-muted">
-          {name}
-        </span>
-      )}
-    </button>
   )
 }
 
 export function Toggle({
   checked,
   onChange,
-  label,
-  disabled
+  label
 }: {
   checked: boolean
   onChange: (v: boolean) => void
   label: string
-  disabled?: boolean
 }): React.JSX.Element {
   return (
     <button
@@ -257,20 +172,18 @@ export function Toggle({
       role="switch"
       aria-checked={checked}
       aria-label={label}
-      disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`relative inline-flex h-[24px] w-[42px] shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-default disabled:opacity-50 ${
-        checked ? 'border-[#3f6a2c] bg-[#5a8f3e]' : 'border-paper-dash bg-[#e9e2d0]'
+      className={`inline-flex h-6 w-[42px] shrink-0 cursor-pointer items-center rounded-full border transition-colors ${
+        checked ? 'border-accent-edge bg-accent' : 'border-edge bg-field'
       }`}
     >
       <span
-        className={`inline-block size-[18px] rounded-full bg-paper shadow-[0_1px_2px_rgba(0,0,0,.35)] transition-transform ${checked ? 'translate-x-[20px]' : 'translate-x-[2px]'}`}
+        className={`size-4 rounded-full transition-transform ${checked ? 'translate-x-[21px] bg-ink' : 'translate-x-[3px] bg-muted'}`}
       />
     </button>
   )
 }
 
-/** A box ticked in pen. */
 export function Checkbox({
   checked,
   onChange,
@@ -291,14 +204,13 @@ export function Checkbox({
         if (el) el.indeterminate = !!indeterminate
       }}
       onChange={(e) => onChange(e.target.checked)}
-      className="size-[17px] shrink-0 cursor-pointer accent-[#8a6a2a]"
+      className="check"
     />
   )
 }
 
-// Fields on paper are written on a line, like a form.
-const lineInput =
-  'w-full border-0 border-b border-paper-dash bg-transparent px-0.5 py-1.5 text-[14px] text-ink outline-none placeholder:text-[#a2977f] focus:border-pen focus:shadow-[0_1px_0_var(--color-pen)] disabled:text-ink-muted'
+const FIELD =
+  'h-9 w-full rounded-lg border bg-field px-3 text-[14px] text-text outline-none placeholder:text-[#7f9287] focus:border-accent'
 
 export function Input({
   className = '',
@@ -307,7 +219,8 @@ export function Input({
 }: InputHTMLAttributes<HTMLInputElement> & { invalid?: boolean }): React.JSX.Element {
   return (
     <input
-      className={`${lineInput} ${invalid ? '!border-stamp !shadow-[0_1px_0_var(--color-stamp)]' : ''} ${className}`}
+      className={`${FIELD} ${invalid ? 'border-bad' : 'border-edge'} ${className}`}
+      aria-invalid={invalid}
       spellCheck={false}
       {...props}
     />
@@ -318,7 +231,7 @@ export function Select({
   className = '',
   ...props
 }: SelectHTMLAttributes<HTMLSelectElement>): React.JSX.Element {
-  return <select className={`${lineInput} cursor-pointer ${className}`} {...props} />
+  return <select className={`${FIELD} cursor-pointer border-edge ${className}`} {...props} />
 }
 
 export function Field({
@@ -335,40 +248,36 @@ export function Field({
   htmlFor?: string
 }): React.JSX.Element {
   return (
-    <div className="flex min-w-0 flex-col gap-0.5">
-      <label
-        htmlFor={htmlFor}
-        className="font-type text-[12.5px] font-bold text-ink-muted uppercase"
-      >
+    <div className="flex min-w-0 flex-col gap-1.5">
+      <label htmlFor={htmlFor} className="text-[13px] font-semibold">
         {label}
       </label>
       {children}
       {error ? (
-        <span className="mt-0.5 text-[12.5px] font-medium text-stamp">{error}</span>
+        <span className="text-[12.5px] font-medium text-bad">{error}</span>
       ) : (
-        hint && <span className="mt-0.5 text-[12.5px] text-ink-muted">{hint}</span>
+        hint && <span className="text-[12.5px] text-muted">{hint}</span>
       )}
     </div>
   )
 }
 
-/** A sticky note on the desk: for problems and things waiting. */
-export function Sticky({
+export function Notice({
   children,
-  tone = 'yellow',
+  tone = 'plain',
   action
 }: {
   children: ReactNode
-  tone?: 'yellow' | 'pink' | 'green'
+  tone?: 'plain' | 'bad'
   action?: ReactNode
 }): React.JSX.Element {
-  const bg = { yellow: 'bg-[#fbeea0]', pink: 'bg-[#f8c9c1]', green: 'bg-[#cdebc1]' }[tone]
+  if (tone === 'bad') return <Scene kind="error" size={150} title={children} />
   return (
     <div
-      role={tone === 'pink' ? 'alert' : 'status'}
-      className={`flex items-center justify-between gap-4 px-4 py-3 text-[13.5px] text-ink shadow-[0_6px_12px_rgba(0,0,0,.3)] ${bg}`}
+      role="status"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl bg-panel px-4 py-3 text-[14px]"
     >
-      <div>{children}</div>
+      <div className="min-w-0 flex-1">{children}</div>
       {action}
     </div>
   )
@@ -378,12 +287,154 @@ export function Spinner(): React.JSX.Element {
   return (
     <span
       aria-hidden="true"
-      className="inline-block size-4 animate-spin rounded-full border-2 border-current border-t-transparent align-[-3px]"
+      className="inline-block size-4 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent"
     />
   )
 }
 
-/** A path as "Downloads › PDFs". */
-export function Crumbs({ parts }: { parts: string[] }): React.JSX.Element {
-  return <span className="truncate">{parts.join(' › ')}</span>
+export function Hero({
+  title,
+  line,
+  art,
+  guide,
+  children
+}: {
+  title: string
+  line?: string
+  art: ReactNode
+  guide?: string
+  children: ReactNode
+}): React.JSX.Element {
+  return (
+    <section
+      data-guide={guide}
+      className="flex h-[264px] items-center overflow-hidden rounded-3xl bg-hero"
+    >
+      <div className="shrink-0 px-10 @max-2xl:shrink">
+        <h1 className="m-0 font-title text-[46px] leading-none font-extrabold tracking-[-0.03em]">
+          {title}
+        </h1>
+        {line && <p className="mt-3 mb-0 text-[15px] text-[#c3d0c5]">{line}</p>}
+        <div className="mt-7 flex flex-wrap gap-2.5">{children}</div>
+      </div>
+      <div className="hidden h-full min-w-0 flex-1 @2xl:block">{art}</div>
+    </section>
+  )
+}
+
+export function ActionBar({
+  info,
+  children
+}: {
+  info: ReactNode
+  children: ReactNode
+}): React.JSX.Element {
+  return (
+    <div className="sticky bottom-5 z-10 mt-auto mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-edge bg-raise py-2.5 pr-2.5 pl-5 shadow-[0_12px_32px_rgba(0,0,0,.4)]">
+      <div className="min-w-0 text-[13.5px] text-muted">{info}</div>
+      <div className="ml-auto flex gap-2.5">{children}</div>
+    </div>
+  )
+}
+
+export function Group<T>({
+  title,
+  note,
+  aside,
+  trash,
+  plain,
+  folder,
+  items,
+  idOf,
+  selected,
+  onSelect,
+  row,
+  limit = Infinity
+}: {
+  title: string
+  note?: string
+  aside?: string
+  trash?: boolean
+  plain?: boolean
+  folder?: string
+  items: T[]
+  idOf: (item: T) => string
+  selected: (id: string) => boolean
+  onSelect: (ids: string[], on: boolean) => void
+  row: (item: T) => ReactNode
+  limit?: number
+}): React.JSX.Element | null {
+  const [all, setAll] = useState(false)
+  if (!items.length) return null
+  const ids = items.map(idOf)
+  const on = ids.filter(selected).length
+  return (
+    <Panel>
+      <div className="flex items-center gap-3 px-4 py-3">
+        <Checkbox
+          checked={on === ids.length}
+          indeterminate={on > 0 && on < ids.length}
+          label={`Tick all in ${title}`}
+          onChange={(v) => onSelect(ids, v)}
+        />
+        {trash ? (
+          <span className="flex w-[26px] justify-center text-bad">
+            <TrashIcon />
+          </span>
+        ) : (
+          !plain && <FolderGlyph name={folder} />
+        )}
+        <div className="min-w-0 flex-1">
+          <h2 className="m-0 text-[15px] font-bold break-words">{trash ? BIN : title}</h2>
+          {note && <p className="m-0 text-[12.5px] text-muted">{note}</p>}
+        </div>
+        <span className="shrink-0 text-[13px] text-muted tabular-nums">
+          {aside ?? `${ids.length.toLocaleString()} ${ids.length === 1 ? 'file' : 'files'}`}
+        </span>
+      </div>
+      <ul className="m-0 list-none border-t border-line p-0">
+        {(all ? items : items.slice(0, limit)).map(row)}
+      </ul>
+      {items.length > limit && (
+        <div className="border-t border-line px-4 py-3">
+          <Button
+            size="sm"
+            icon={all ? <UpIcon /> : <DownIcon />}
+            label={all ? 'Show fewer' : `Show all ${items.length.toLocaleString()}`}
+            onClick={() => setAll(!all)}
+          />
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+export function PickRow({
+  checked,
+  onChange,
+  tile,
+  name,
+  sub,
+  action
+}: {
+  checked: boolean
+  onChange: (v: boolean) => void
+  tile: ReactNode
+  name: string
+  sub: ReactNode
+  action?: ReactNode
+}): React.JSX.Element {
+  return (
+    <li className="flex items-center gap-3 border-b border-line px-4 last:border-b-0 hover:bg-raise/40">
+      <label className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2">
+        <Checkbox checked={checked} label={name} onChange={onChange} />
+        {tile}
+        <span className={`min-w-0 flex-1 ${checked ? '' : 'opacity-60'}`}>
+          <span className="block truncate text-[14px] font-medium">{name}</span>
+          <span className="block truncate text-[12.5px] text-muted">{sub}</span>
+        </span>
+      </label>
+      {action}
+    </li>
+  )
 }

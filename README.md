@@ -8,18 +8,19 @@ Tidy is a desktop app that sorts messy folders. Pick any folder: Tidy works out 
 
 ## What it does
 
-| Feature                | What you get                                                                                                                                                                                            |
-| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Sort a folder**      | Sorts a folder into subjects such as `Quantum Computing\Reports` or `Human Resources\Meeting Notes`. You check the list before anything moves.                                                          |
-| **Automatic sorting**  | Off by default. When on, new files are moved as they arrive, or held for your approval.                                                                                                                 |
-| **Sorting by content** | Tidy reads the file's name and first pages, so an invoice goes to `Documents\Invoices`. Add your own topics to get folders like `Documents\Networking\Labs`.                                            |
-| **Reading scans**      | Text in photos and scanned PDFs is read with the text recognition built into Windows, offline.                                                                                                          |
-| **Clear names**        | A file like `scan0042.pdf` can be renamed from what is written in it, such as `Invoice 2291 – 2026-12.pdf`.                                                                                             |
-| **Exact copies**       | If the same file is already in the destination folder, the extra copy goes to the Recycle Bin. You can choose to keep both instead.                                                                     |
-| **Free up space**      | Finds exact copies, older versions of a document, empty folders, old installers and very big files.                                                                                                     |
-| **Sort a whole drive** | Files a drive into the folders it already has. Programs, games and code projects are left alone.                                                                                                        |
-| **Search**             | Finds files by name or by the words inside them.                                                                                                                                                        |
-| **Learning**           | When you move a file with **Move…** or **Elsewhere…**, Tidy remembers its name and typical words, and sends files that read like it to the same folder. See and delete what it learned in **Settings**. |
+| Feature                     | What you get                                                                                                                                                                                            |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Sort a folder**           | Sorts a folder into subjects such as `Quantum Computing\Reports` or `Human Resources\Meeting Notes`. You check the list before anything moves.                                                          |
+| **Automatic sorting**       | Off by default. When on, new files are moved as they arrive, or held for your approval.                                                                                                                 |
+| **Sorting by content**      | Tidy reads the file's name and first pages, so an invoice goes to `Documents\Invoices`. Add your own topics to get folders like `Documents\Networking\Labs`.                                            |
+| **Reading scans**           | Text in photos and scanned PDFs is read with the text recognition built into Windows, offline.                                                                                                          |
+| **Clear names**             | A file like `scan0042.pdf` can be renamed from what is written in it, such as `Invoice 2291 – 2026-12.pdf`.                                                                                             |
+| **Exact copies**            | If the same file is already in the destination folder, the extra copy goes to the Recycle Bin. You can choose to keep both instead.                                                                     |
+| **Free up space**           | Finds exact copies, older versions of a document, empty folders, old installers and very big files.                                                                                                     |
+| **Sort a whole drive**      | Files a drive into the folders it already has. Programs, games and code projects are left alone.                                                                                                        |
+| **See what takes up space** | Adds up every folder on a drive and draws them as blocks by size. It only looks, and never changes a file.                                                                                              |
+| **Search**                  | Finds files by name or by the words inside them.                                                                                                                                                        |
+| **Learning**                | When you move a file with **Move…** or **Elsewhere…**, Tidy remembers its name and typical words, and sends files that read like it to the same folder. See and delete what it learned in **Settings**. |
 
 ### Where files go
 
@@ -76,23 +77,25 @@ The installer is not signed, so Windows may show "Windows protected your PC". Fo
 ### First start
 
 1. Open **Tidy** from the desktop or Start menu.
-2. Tick your usual folders. They are used for search and for freeing up space.
-3. Leave **Sort new files automatically** off to sort only when you press Sort.
-4. Press **Start using Tidy**.
+2. Switch on the folders that get messy. They are used for search and for freeing up space.
+3. Leave **Sort new files automatically** off to sort only when you say so.
+4. Press the yellow arrow.
 
 ### Sort a folder
 
-1. On the home screen, press **Choose a folder…** and pick any folder on any drive.
-2. Check the **Sort into** place at the top. Pick another drive, or press **Other folder…**.
-3. Check the list. Untick what should stay, or press **Elsewhere…** to pick another place for a file.
-4. Press **Sort**.
+Buttons show only an icon. Point at one to see what it does.
+
+1. On the home screen, press the yellow folder button and pick any folder on any drive.
+2. Check the **Sort into** place at the top. Pick another drive, or press the folder button beside them.
+3. Check the list. Untick what should stay, or press the folder button on a file to put it somewhere else.
+4. Press the yellow ✓.
 
 Only the files directly inside the folder are sorted. Its subfolders are left alone.
 
 ### Put files back
 
-- **Undo** next to a file in **Recently sorted** puts that file back.
-- **Undo everything**, the arrow button beside **Recently sorted**, puts back every file in Tidy's history that it moved, after asking you to confirm. Files in the Recycle Bin stay there; restore those from the bin.
+- The undo arrow next to a file in **Recently sorted** puts that file back.
+- The double arrow above the **Recently sorted** list puts back every file in Tidy's history that it moved, after asking you to confirm. Files in the Recycle Bin stay there; restore those from the bin.
 - Automatic sorting leaves a file alone after you undo it. Choosing its folder yourself includes it again.
 
 **Closing the window does not quit Tidy.** It keeps running in the tray, next to the clock. Right-click the icon to quit.
@@ -112,7 +115,7 @@ Open **Settings** to:
 - add topics, each with the words that point to it (for example _Networking_: `network, tcp, osi, router`);
 - turn off renaming, scan reading, notifications or starting with Windows.
 
-Press **Rules** in Settings to change where automatic sorting puts files when their content fits nothing. Rules are checked from top to bottom and the first match wins. A rule can move, rename, bin or leave a file. The rule that bins installers older than 30 days is off until you turn it on.
+Open **Rules** in the sidebar to change where automatic sorting puts files when their content fits nothing. Rules are checked from top to bottom and the first match wins. A rule can move, rename, bin or leave a file. The rule that bins installers older than 30 days is off until you turn it on.
 
 ## Good to know
 

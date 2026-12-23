@@ -92,7 +92,7 @@ describe('readText', () => {
 
   it('reads the text of a PDF', async () => {
     const p = path.join(dir, 'w5.pdf')
-    writeFileSync(p, makePdf('Lecture 5: the OSI model and TCP'))
+    writeFileSync(p, makePdf('Lecture 5: the OSI model and how TCP works'))
     expect(await readText(p, 'pdf')).toContain('OSI model')
   })
 

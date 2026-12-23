@@ -1,5 +1,5 @@
-// Draws Tidy's icons (no image libraries needed): a teal tile with a white folder holding
-// sorted lines and a small sparkle. Run with `npm run icons`.
+// Draws Tidy's icons (no image libraries needed): a pine tile with a butter-yellow folder
+// and a sheet sticking out. Run with `npm run icons`.
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
 
@@ -50,19 +50,18 @@ const roundRect = (x, y, x0, y0, x1, y1, r) => {
 }
 const inside = (d) => d <= 0
 
-// Slate desk tile, manila folder with a sheet of paper sticking out.
-const DESK_TOP = [58, 73, 80]
-const DESK_BOTTOM = [38, 49, 54]
-const BACK = [212, 173, 98]
-const FRONT_TOP = [245, 220, 156]
-const FRONT_BOTTOM = [232, 197, 116]
-const SHEET = [255, 255, 255]
-const RULE = [214, 222, 232]
+const TILE_TOP = [54, 76, 67]
+const TILE_BOTTOM = [22, 32, 28]
+const BACK = [201, 159, 72]
+const FRONT_TOP = [246, 216, 138]
+const FRONT_BOTTOM = [241, 205, 117]
+const SHEET = [231, 234, 221]
+const RULE = [165, 181, 170]
 
 function sample(x, y, tray) {
   const m = tray ? 0.02 : 0.06
   if (!inside(roundRect(x, y, m, m, 1 - m, 1 - m, tray ? 0.2 : 0.22))) return null
-  let c = DESK_TOP.map((t, i) => t + (DESK_BOTTOM[i] - t) * y)
+  let c = TILE_TOP.map((t, i) => t + (TILE_BOTTOM[i] - t) * y)
   // Back of the folder and its tab
   if (
     inside(roundRect(x, y, 0.17, 0.24, 0.47, 0.42, 0.05)) ||

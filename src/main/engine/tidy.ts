@@ -17,7 +17,7 @@ import type {
   Shelf,
   Status
 } from '../../shared/types'
-import { categoryOf, splitName } from './classify'
+import { categoryOf, splitName } from '../../shared/classify'
 import { Executor } from './execute'
 import { builtInSkip, fileInfo, planFile } from './plan'
 import { betterName, canRead, classify, readText, unclearName } from './content'
@@ -300,7 +300,7 @@ export class Tidy {
     const why = unsafeFolder(folder, this.deps.known)
     if (why) throw new Error(why)
     const names = await fs.readdir(folder).catch(() => {
-      throw new Error(`Tidy can't open ${folder}.`)
+      throw new Error(`Tidy can't open ${path.basename(folder) || folder}`)
     })
     if (path.dirname(folder) !== folder && keepTogether(path.basename(folder), names)) {
       throw new Error(
@@ -508,16 +508,16 @@ export class Tidy {
     // A file in Telegram Desktop is filed as if it had landed in the Downloads it sits in.
     const file = await this.infoFor(filePath, this.appParent.get(key(folder)) ?? folder)
     if (!file) return
-    // What the file is about comes first; the rule cards handle everything else.
+    // What the file is about comes first; the rules handle everything else.
     const byContent = await this.contentPlan(file)
     const plan = await this.renamed(byContent?.plan ?? this.plan(file))
     if (plan.kind === 'none') return
-    // Unsure of the subject: wait in the in-tray with the best guess, even in auto mode.
+    // Unsure of the subject: wait for a yes with the best guess, even in auto mode.
     if (this.settings.mode === 'ask' || byContent?.unsure) {
       this.inboxItems.set(k, { plan, addedAt: this.now() })
       this.note(
         byContent?.unsure
-          ? `${file.name}: is it ${byContent.topic}? Check the in-tray`
+          ? `${file.name}: is it ${byContent.topic}? Check it in Tidy`
           : `${file.name} is waiting in the inbox`
       )
       this.deps.changed()
@@ -631,10 +631,14 @@ export class Tidy {
     )
   }
 
-  async apply(plans: Plan[], automatic = false): Promise<ActivityEntry[]> {
+  async apply(
+    plans: Plan[],
+    automatic = false,
+    onProgress?: (done: number) => void
+  ): Promise<ActivityEntry[]> {
     const done: ActivityEntry[] = []
     const batch = randomUUID()
-    for (const plan of plans) {
+    for (const [i, plan] of plans.entries()) {
       const k = key(plan.file.path)
       if (this.working.has(k)) continue
       this.working.add(k)
@@ -651,6 +655,7 @@ export class Tidy {
         done.push(entry)
       } finally {
         this.working.delete(k)
+        onProgress?.(i + 1)
       }
     }
     await this.store.add(done)

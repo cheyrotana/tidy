@@ -1,96 +1,45 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
 import type { DriveProgress, FileInfo, Plan, SpaceScan } from '../../../shared/types'
-import { CheckIcon, FolderIcon, OpenIcon, UndoIcon } from '../components/icons'
+import { FileTile, FolderGlyph } from '../components/FileTile'
 import {
+  CheckIcon,
+  CopyIcon,
+  DriveIcon,
+  FolderIcon,
+  OpenIcon,
+  SearchIcon,
+  UndoIcon,
+  XIcon
+} from '../components/icons'
+import { Tiles } from '../components/Banner'
+import Scene, { Working } from '../components/Scene'
+import {
+  ActionBar,
   Button,
-  Checkbox,
-  DeskTitle,
-  Hand,
-  Paper,
-  SheetHead,
-  Spinner,
-  Sticky
+  Group,
+  Hero,
+  Notice,
+  PageHead,
+  PickRow,
+  Spinner
 } from '../components/ui'
-import { errorText, formatBytes, BIN, joinPath } from '../lib'
+import TabTiles from '../components/TabTiles'
+import Sizes from './Sizes'
+import { baseName, errorText, files, folderOf, formatBytes, BIN, joinPath } from '../lib'
 
 const SHOWN = 8
 const dirName = (p: string): string => p.split(/[\\/]/).slice(-2, -1)[0] ?? p
+const sum = (list: FileInfo[]): string => formatBytes(list.reduce((n, f) => n + f.size, 0))
 
-function Row({
-  on,
-  toggle,
-  title,
-  sub
-}: {
-  on: boolean
-  toggle: (v: boolean) => void
-  title: string
-  sub: string
-}): React.JSX.Element {
-  return (
-    <li className="flex items-center gap-3 border-t border-paper-line py-1.5">
-      <Checkbox checked={on} label={title} onChange={toggle} />
-      <div className="min-w-0 flex-1">
-        <p className="m-0 truncate text-[13px]">{title}</p>
-        <p className="selectable m-0 truncate text-[11.5px] text-ink-muted">{sub}</p>
-      </div>
-      <Button
-        size="sm"
-        icon={<OpenIcon />}
-        label="Show in folder"
-        onClick={() => void window.api.showInFolder(sub)}
-      />
-    </li>
-  )
+interface Item {
+  id: string
+  path: string
+  name: string
+  about: string
+  folder?: boolean
 }
 
-function Section({
-  title,
-  aside,
-  hint,
-  ids,
-  on,
-  set,
-  children
-}: {
-  title: string
-  aside: string
-  hint: string
-  ids: string[]
-  on: Set<string>
-  set: (ids: string[], v: boolean) => void
-  children: (limit: number) => React.ReactNode
-}): React.JSX.Element | null {
-  const [all, setAll] = useState(false)
-  if (!ids.length) return null
-  const ticked = ids.filter((i) => on.has(i)).length
-  return (
-    <Paper className="px-6 py-4">
-      <div className="flex items-start gap-3">
-        <Checkbox
-          checked={ticked === ids.length}
-          indeterminate={ticked > 0 && ticked < ids.length}
-          label={`All ${title}`}
-          onChange={(v) => set(ids, v)}
-        />
-        <div className="min-w-0 flex-1">
-          <SheetHead title={title} aside={aside} />
-          <p className="mt-1 mb-0 text-[12.5px] text-ink-muted">{hint}</p>
-        </div>
-      </div>
-      <ul className="mt-2 mb-0 list-none p-0">{children(all ? Infinity : SHOWN)}</ul>
-      {ids.length > SHOWN && (
-        <div className="mt-2">
-          <Button size="sm" onClick={() => setAll(!all)}>
-            {all ? 'Show fewer' : `Show all ${ids.length.toLocaleString()}`}
-          </Button>
-        </div>
-      )}
-    </Paper>
-  )
-}
-
-export default function Space(): React.JSX.Element {
+function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): React.JSX.Element {
   const [scan, setScan] = useState<SpaceScan | null>(null)
   const [busy, setBusy] = useState<DriveProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -104,6 +53,11 @@ export default function Space(): React.JSX.Element {
     batch?: string
   } | null>(null)
   const [undone, setUndone] = useState<number | null>(null)
+  const looking = !!(scan || busy)
+  useLayoutEffect(() => {
+    onWorking(looking)
+    return () => onWorking(false)
+  }, [looking, onWorking])
 
   useEffect(() => window.api.onDriveProgress((p) => setBusy(p)), [])
 
@@ -141,7 +95,6 @@ export default function Space(): React.JSX.Element {
     }
     setOn(next)
   }
-  const tick = (id: string) => (v: boolean) => set([id], v)
 
   const copies = useMemo(
     () => scan?.duplicates.flatMap((d) => d.extra.map((f) => ({ f, keep: d.keep }))) ?? [],
@@ -196,242 +149,228 @@ export default function Space(): React.JSX.Element {
     }
   }
 
-  return (
-    <div className="pb-28">
-      <DeskTitle
-        title="Free up space"
-        actions={
-          !busy && (
-            <div className="flex gap-2">
-              <Button icon={<FolderIcon />} onClick={() => void choose()}>
-                Choose a drive or folder…
-              </Button>
-              <Button variant="primary" onClick={() => void look(null)}>
-                Look in my watched folders
-              </Button>
-            </div>
-          )
+  const sections: { title: string; aside: string; hint?: string; items: Item[] }[] = scan
+    ? [
+        {
+          title: 'Exact copies',
+          aside: sum(copies.map((c) => c.f)),
+          items: copies.map(({ f, keep }) => ({
+            id: f.path,
+            path: f.path,
+            name: f.name,
+            about: `${formatBytes(f.size)} · kept in ${dirName(keep)}`
+          }))
+        },
+        {
+          title: 'Older versions',
+          aside: files(older.length),
+          hint: 'Moved to an “Older versions” folder',
+          items: older.map(({ f, keep }) => ({
+            id: f.path,
+            path: f.path,
+            name: f.name,
+            about: `newer: ${baseName(keep)}`
+          }))
+        },
+        {
+          title: 'Empty folders',
+          aside: `${scan.empty.length} ${scan.empty.length === 1 ? 'folder' : 'folders'}`,
+          items: scan.empty.map((p) => ({
+            id: `dir:${p}`,
+            path: p,
+            name: baseName(p),
+            about: '',
+            folder: true
+          }))
+        },
+        {
+          title: 'Old installers',
+          aside: sum(scan.installers),
+          items: scan.installers.map((f) => ({
+            id: f.path,
+            path: f.path,
+            name: f.name,
+            about: formatBytes(f.size)
+          }))
+        },
+        {
+          title: 'Very big files',
+          aside: sum(scan.big),
+          items: scan.big.map((f) => ({
+            id: f.path,
+            path: f.path,
+            name: f.name,
+            about: formatBytes(f.size)
+          }))
         }
-      >
-        {scan
-          ? `${scan.files.toLocaleString()} files looked at in ${scan.roots.length === 1 ? scan.roots[0] : `${scan.roots.length} folders`}`
-          : `Exact copies, older versions, empty folders, old installers and very big files. Everything goes to the ${BIN}, so nothing is lost for good.`}
-      </DeskTitle>
+      ]
+    : []
 
-      {error && (
-        <div className="mt-5">
-          <Sticky tone="pink">{error}</Sticky>
-        </div>
+  return (
+    <>
+      {scan ? (
+        <PageHead
+          title="Free up space"
+          actions={
+            <Button
+              label="Choose another…"
+              size="sm"
+              icon={<FolderIcon />}
+              onClick={() => void choose()}
+            />
+          }
+        />
+      ) : (
+        !busy && (
+          <Hero
+            title="Free up space"
+            line="Copies, old versions, empty folders, installers"
+            art={<Tiles />}
+          >
+            <Button
+              label="Look in my usual folders"
+              variant="primary"
+              size="lg"
+              icon={<SearchIcon />}
+              onClick={() => void look(null)}
+            />
+            <Button
+              label="Choose a drive or folder…"
+              size="lg"
+              icon={<FolderIcon />}
+              onClick={() => void choose()}
+            />
+          </Hero>
+        )
       )}
 
-      {busy && (
-        <Paper className="mt-6 flex max-w-[640px] items-center gap-4 px-7 py-6">
-          <Spinner />
-          <div className="min-w-0">
-            <p className="m-0 font-type text-[15px]">
-              {busy.stage === 'comparing'
-                ? `Comparing files… ${busy.count.toLocaleString()} of ${(busy.total ?? 0).toLocaleString()}`
-                : `Looking through… ${busy.count.toLocaleString()} files`}
-            </p>
-            {busy.folder && (
-              <p className="m-0 mt-1 truncate text-[12.5px] text-ink-muted">{busy.folder}</p>
-            )}
-          </div>
-        </Paper>
-      )}
+      {error && <Notice tone="bad">{error}</Notice>}
+      {busy && <Working busy={busy} />}
 
       {result && (
-        <Paper className="mt-6 max-w-[640px] px-7 py-6">
-          <Hand>
-            <CheckIcon /> Freed {formatBytes(result.freed)}
-          </Hand>
-          <p className="mt-2 mb-4 text-[14px] text-ink-muted">
-            {result.moved > 0 && `${result.moved} older versions moved to “Older versions”. `}
-            {result.folders > 0 && `${result.folders} empty folders removed. `}
-            {result.failed > 0 && `${result.failed} could not be removed (open in another app?). `}
-            Binned files can be restored from the {BIN}.
-          </p>
-          {result.batch && undone === null && (
-            <Button
-              icon={<UndoIcon />}
-              onClick={() =>
-                void window.api.undoBatch(result.batch!).then((r) => setUndone(r.undone))
+        <Scene
+          kind={result.failed ? 'error' : undone !== null ? 'back' : 'done'}
+          title={`Freed ${formatBytes(result.freed)}`}
+          sub={[
+            result.moved > 0 &&
+              undone === null &&
+              `${files(result.moved)} moved to “Older versions”`,
+            undone !== null && `${files(undone)} put back`,
+            result.folders > 0 && `${result.folders} empty folders removed`,
+            result.failed > 0 && `${result.failed} stuck, open in another app?`
+          ]
+            .filter(Boolean)
+            .join(' · ')}
+          corner={
+            result.batch &&
+            undone === null && (
+              <Button
+                label="Put the older versions back"
+                size="sm"
+                icon={<UndoIcon />}
+                onClick={() =>
+                  void window.api
+                    .undoBatch(result.batch!)
+                    .then((r) => setUndone(r.undone))
+                    .catch((e) => setError(errorText(e)))
+                }
+              />
+            )
+          }
+        />
+      )}
+
+      {scan &&
+        (sections.every((s) => !s.items.length) ? (
+          <Scene kind="empty" title="Nothing to clear" />
+        ) : (
+          <>
+            {sections.map((s) => (
+              <Group
+                key={s.title}
+                title={s.title}
+                note={s.hint}
+                aside={s.aside}
+                plain
+                items={s.items}
+                idOf={(i) => i.id}
+                selected={(id) => on.has(id)}
+                onSelect={set}
+                limit={SHOWN}
+                row={(i) => (
+                  <PickRow
+                    key={i.id}
+                    checked={on.has(i.id)}
+                    onChange={(v) => set([i.id], v)}
+                    tile={
+                      i.folder ? (
+                        <span className="flex w-7 justify-center">
+                          <FolderGlyph />
+                        </span>
+                      ) : (
+                        <FileTile name={i.name} off={!on.has(i.id)} />
+                      )
+                    }
+                    name={i.name}
+                    sub={
+                      <>
+                        {i.about && `${i.about} · `}
+                        {folderOf(i.path)}
+                      </>
+                    }
+                    action={
+                      <Button
+                        size="sm"
+                        icon={<OpenIcon />}
+                        label="Show in folder"
+                        onClick={() => void window.api.showInFolder(i.path)}
+                      />
+                    }
+                  />
+                )}
+              />
+            ))}
+            <ActionBar
+              info={
+                <>
+                  <b className="text-text tabular-nums">{count.toLocaleString()}</b> ticked ·{' '}
+                  {formatBytes(bytes)} to the {BIN}
+                  {toMove.length ? ` · ${toMove.length} to Older versions` : ''}
+                </>
               }
             >
-              Put the older versions back
-            </Button>
-          )}
-          {undone !== null && (
-            <p className="m-0 text-[13px] text-ink-muted">Put {undone} older versions back.</p>
-          )}
-        </Paper>
-      )}
+              <Button label="Cancel" icon={<XIcon />} onClick={() => setScan(null)} />
+              <Button
+                label={bytes ? `Clean up ${formatBytes(bytes)}` : 'Clean up'}
+                variant="primary"
+                icon={working ? <Spinner /> : <CheckIcon />}
+                disabled={working || count === 0}
+                onClick={() => void clean()}
+              />
+            </ActionBar>
+          </>
+        ))}
+    </>
+  )
+}
 
-      {!scan && !busy && !result && !error && (
-        <Paper className="mt-6 max-w-[640px] px-7 py-6">
-          <SheetHead title="What it looks for" />
-          <ul className="mt-3 mb-0 flex list-disc flex-col gap-1.5 pl-5 text-[14px] leading-relaxed">
-            <li>Files that are exactly the same, byte for byte. One copy stays.</li>
-            <li>Versions of one document (CV, CV (1), CV-final, CV_v2): the newest stays.</li>
-            <li>Folders with nothing in them.</li>
-            <li>Installers older than a month, and very big files in Downloads.</li>
-          </ul>
-          <p className="mt-3 mb-0 text-[12.5px] text-ink-muted">
-            Programs, games and code projects are never looked inside.
-          </p>
-        </Paper>
+export default function Space(): React.JSX.Element {
+  const [tab, setTab] = useState<'clear' | 'sizes'>('clear')
+  const [working, setWorking] = useState(false)
+  return (
+    <div data-way={tab === 'sizes' ? 'in' : 'out'} className="parts flex flex-1 flex-col gap-5">
+      {!working && (
+        <TabTiles
+          name="Free up space"
+          value={tab}
+          tabs={[
+            { id: 'clear', label: 'Clear out', icon: <CopyIcon /> },
+            { id: 'sizes', label: 'Sizes', icon: <DriveIcon /> }
+          ]}
+          onChange={setTab}
+        />
       )}
-
-      {scan && (
-        <>
-          {copies.length +
-            older.length +
-            scan.empty.length +
-            scan.installers.length +
-            scan.big.length ===
-          0 ? (
-            <Paper className="mt-6 max-w-[640px] px-7 py-6 text-center">
-              <Hand>Nothing to clear</Hand>
-              <p className="m-0 mt-1 text-[14px] text-ink-muted">
-                No copies, old versions or empty folders.
-              </p>
-            </Paper>
-          ) : (
-            <div className="mt-6 grid grid-cols-[repeat(auto-fill,minmax(440px,1fr))] items-start gap-5">
-              <Section
-                title="Exact copies"
-                aside={formatBytes(copies.reduce((n, c) => n + c.f.size, 0))}
-                hint="The same file more than once. The copy in an organised folder, with the plainest name, stays."
-                ids={copies.map((c) => c.f.path)}
-                on={on}
-                set={set}
-              >
-                {(n) =>
-                  copies
-                    .slice(0, n)
-                    .map((c) => (
-                      <Row
-                        key={c.f.path}
-                        on={on.has(c.f.path)}
-                        toggle={tick(c.f.path)}
-                        title={`${c.f.name} · ${formatBytes(c.f.size)} · kept in ${dirName(c.keep)}`}
-                        sub={c.f.path}
-                      />
-                    ))
-                }
-              </Section>
-              <Section
-                title="Older versions"
-                aside={`${older.length} files`}
-                hint="The newest version stays where it is; older ones move to an “Older versions” folder beside it."
-                ids={older.map((o) => o.f.path)}
-                on={on}
-                set={set}
-              >
-                {(n) =>
-                  older
-                    .slice(0, n)
-                    .map((o) => (
-                      <Row
-                        key={o.f.path}
-                        on={on.has(o.f.path)}
-                        toggle={tick(o.f.path)}
-                        title={`${o.f.name} · newer: ${o.keep.split(/[\\/]/).pop()}`}
-                        sub={o.f.path}
-                      />
-                    ))
-                }
-              </Section>
-              <Section
-                title="Empty folders"
-                aside={`${scan.empty.length}`}
-                hint="Folders with nothing in them, often left behind after sorting."
-                ids={scan.empty.map((p) => `dir:${p}`)}
-                on={on}
-                set={set}
-              >
-                {(n) =>
-                  scan.empty
-                    .slice(0, n)
-                    .map((p) => (
-                      <Row
-                        key={p}
-                        on={on.has(`dir:${p}`)}
-                        toggle={tick(`dir:${p}`)}
-                        title={p.split(/[\\/]/).pop() ?? p}
-                        sub={p}
-                      />
-                    ))
-                }
-              </Section>
-              <Section
-                title="Old installers"
-                aside={formatBytes(scan.installers.reduce((n, f) => n + f.size, 0))}
-                hint="Setup files older than a month. The program is installed by now, or was not wanted. Tick the ones to bin."
-                ids={scan.installers.map((f) => f.path)}
-                on={on}
-                set={set}
-              >
-                {(n) =>
-                  scan.installers
-                    .slice(0, n)
-                    .map((f) => (
-                      <Row
-                        key={f.path}
-                        on={on.has(f.path)}
-                        toggle={tick(f.path)}
-                        title={`${f.name} · ${formatBytes(f.size)}`}
-                        sub={f.path}
-                      />
-                    ))
-                }
-              </Section>
-              <Section
-                title="Very big files"
-                aside={formatBytes(scan.big.reduce((n, f) => n + f.size, 0))}
-                hint="Over 500 MB, lying in Downloads. Worth a look; tick only what you are sure of."
-                ids={scan.big.map((f) => f.path)}
-                on={on}
-                set={set}
-              >
-                {(n) =>
-                  scan.big
-                    .slice(0, n)
-                    .map((f) => (
-                      <Row
-                        key={f.path}
-                        on={on.has(f.path)}
-                        toggle={tick(f.path)}
-                        title={`${f.name} · ${formatBytes(f.size)}`}
-                        sub={f.path}
-                      />
-                    ))
-                }
-              </Section>
-            </div>
-          )}
-
-          <div className="fixed inset-x-0 bottom-0 z-10 border-t border-black/30 bg-desk/95 px-9 py-4 backdrop-blur">
-            <div className="mx-auto flex max-w-[1200px] items-center gap-4">
-              <p className="m-0 text-[13px] text-desk-muted">
-                {count.toLocaleString()} ticked · {formatBytes(bytes)} to the {BIN}
-                {toMove.length ? ` · ${toMove.length} to Older versions` : ''}
-              </p>
-              <div className="ml-auto flex gap-2">
-                <Button onClick={() => setScan(null)}>Cancel</Button>
-                <Button
-                  variant="primary"
-                  icon={<CheckIcon />}
-                  disabled={working || count === 0}
-                  onClick={() => void clean()}
-                >
-                  {working ? 'Cleaning…' : `Clean up ${formatBytes(bytes)}`}
-                </Button>
-              </div>
-            </div>
-          </div>
-        </>
-      )}
+      {tab === 'clear' ? <ClearOut onWorking={setWorking} /> : <Sizes onWorking={setWorking} />}
     </div>
   )
 }

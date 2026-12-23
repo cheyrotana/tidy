@@ -1,20 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
-import type { Action, Category, Condition, Rule, RuleTestResult } from '../../../shared/types'
-import { DownIcon, EditIcon, PlusIcon, TrashIcon, UpIcon, XIcon } from '../components/icons'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { Action, Category, Condition, Plan, Rule } from '../../../shared/types'
+import { FileTile, FolderGlyph, KindArt, KindDot } from '../components/FileTile'
+import { AlertIcon, CheckIcon, DownIcon, GripIcon, PlusIcon, TrashIcon } from '../components/icons'
 import {
   Button,
   Chip,
-  DeskTitle,
   Field,
-  Hand,
   Input,
-  Paper,
+  Notice,
+  PageHead,
+  Panel,
   Select,
   Spinner,
-  Sticky,
   Toggle
 } from '../components/ui'
 import {
+  baseName,
   CATEGORY_OPTIONS,
   categoryLabel,
   errorText,
@@ -24,6 +25,8 @@ import {
   useKnown,
   BIN
 } from '../lib'
+import { COLOR, folderColor } from '../fileColors'
+import { useReorder } from '../useReorder'
 
 type Tokens = { token: string; meaning: string }[]
 type Move = Extract<Action, { type: 'move' }>
@@ -63,10 +66,31 @@ function ruleErrors(r: Rule, tokens: Tokens): Record<string, string> {
   return errors
 }
 
+const friendly = (template: string): string => {
+  const now = new Date()
+  const words: Record<string, string> = {
+    source: 'Same folder',
+    category: 'its kind',
+    yyyy: String(now.getFullYear()),
+    mm: String(now.getMonth() + 1).padStart(2, '0')
+  }
+  return template
+    .split('/')
+    .map((part) =>
+      part.replace(/\{(\w+)\}/g, (_, t: string) => words[t] ?? t[0].toUpperCase() + t.slice(1))
+    )
+    .join(' › ')
+}
+
 function summary(r: Rule, folders: Record<string, string> | null): { when: string; then: string } {
   const w = r.when
   const bits: string[] = []
-  if (w.categories?.length) bits.push(w.categories.map(categoryLabel).join(', '))
+  if (w.categories?.length)
+    bits.push(
+      w.categories.length > 3
+        ? `${w.categories.length} kinds`
+        : w.categories.map(categoryLabel).join(', ')
+    )
   if (w.extensions?.length) bits.push(w.extensions.map((e) => '.' + e.replace(/^\./, '')).join(' '))
   if (w.nameContains?.length) bits.push(`name has “${w.nameContains.join('” or “')}”`)
   if (w.namePattern) bits.push(`name matches /${w.namePattern}/`)
@@ -76,10 +100,10 @@ function summary(r: Rule, folders: Record<string, string> | null): { when: strin
   if (w.fromFolder) bits.push(`in ${pathParts(w.fromFolder, folders).join(' › ')}`)
   const then =
     r.action.type === 'move'
-      ? `${r.action.to}${r.action.rename ? `  (renamed “${r.action.rename}”)` : ''}`
+      ? `${friendly(r.action.to)}${r.action.rename ? `  (renamed “${r.action.rename}”)` : ''}`
       : r.action.type === 'trash'
-        ? `the ${BIN}`
-        : 'stays where it is'
+        ? BIN
+        : 'Stays put'
   return { when: bits.length ? bits.join(' · ') : 'Any file', then }
 }
 
@@ -99,11 +123,11 @@ function TokenChips({
   only?: (t: string) => boolean
 }): React.JSX.Element {
   return (
-    <div className="flex flex-wrap gap-1">
+    <div className="flex flex-wrap gap-1.5">
       {tokens
         .filter((t) => !only || only(t.token))
         .map((t) => (
-          <Chip key={t.token} mono title={t.meaning} onClick={() => onPick(t.token)}>
+          <Chip key={t.token} title={t.meaning} onClick={() => onPick(t.token)}>
             {t.token}
           </Chip>
         ))}
@@ -145,8 +169,8 @@ function Editor({
   const move = rule.action.type === 'move' ? (rule.action as Move) : null
 
   return (
-    <div className="mt-3 flex flex-col gap-6 border-t border-dashed border-paper-dash pt-4">
-      <Field label="Name on the card" htmlFor={id('name')}>
+    <div className="flex flex-col gap-6 border-t border-line bg-bg/50 px-5 py-5">
+      <Field label="Name" htmlFor={id('name')}>
         <Input
           id={id('name')}
           value={rule.name}
@@ -155,8 +179,8 @@ function Editor({
       </Field>
 
       <div className="flex flex-col gap-4">
-        <Hand className="!text-[22px]">When a file…</Hand>
-        <Field label="is one of these kinds" hint="Pick none to match every kind.">
+        <h3 className="m-0 font-title text-[17px] font-bold">When a file…</h3>
+        <Field label="is one of these kinds">
           <div className="mt-1 flex flex-wrap gap-1.5">
             {CATEGORY_OPTIONS.map((c) => (
               <Chip
@@ -165,17 +189,18 @@ function Editor({
                 title={c.example}
                 onClick={() => toggleCat(c.id)}
               >
+                <KindDot kind={c.id} size={18} />
                 {c.label}
               </Chip>
             ))}
           </div>
         </Field>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-4">
-          <Field label="has one of these extensions" hint="e.g. pdf, docx" htmlFor={id('ext')}>
+        <div className="grid grid-cols-2 gap-x-6 gap-y-4">
+          <Field label="has one of these extensions" htmlFor={id('ext')}>
             <Input
               id={id('ext')}
               value={ext}
-              placeholder="any"
+              placeholder="pdf, docx"
               onChange={(e) => {
                 setExt(e.target.value)
                 const list = splitList(e.target.value).map((x) =>
@@ -185,15 +210,11 @@ function Editor({
               }}
             />
           </Field>
-          <Field
-            label="has a name containing"
-            hint="any of these, e.g. lecture, assignment"
-            htmlFor={id('words')}
-          >
+          <Field label="has a name containing" htmlFor={id('words')}>
             <Input
               id={id('words')}
               value={words}
-              placeholder="anything"
+              placeholder="lecture, assignment"
               onChange={(e) => {
                 setWords(e.target.value)
                 const list = splitList(e.target.value)
@@ -221,7 +242,7 @@ function Editor({
               onChange={(e) => setWhen({ maxSizeMB: numberOrUndefined(e.target.value) })}
             />
           </Field>
-          <Field label="is older than (days)" hint="Checked again every hour." htmlFor={id('age')}>
+          <Field label="is older than (days)" htmlFor={id('age')}>
             <Input
               id={id('age')}
               type="number"
@@ -246,25 +267,19 @@ function Editor({
             </Select>
           </Field>
         </div>
-        <Field
-          label="name matches a pattern (advanced)"
-          hint="A regular expression, e.g. ^IMG_\d+ (case is ignored)."
-          error={errors.pattern}
-          htmlFor={id('re')}
-        >
+        <Field label="name matches a pattern (advanced)" error={errors.pattern} htmlFor={id('re')}>
           <Input
             id={id('re')}
-            className="font-type"
             value={w.namePattern ?? ''}
             invalid={!!errors.pattern}
-            placeholder="none"
+            placeholder={String.raw`^IMG_\d+`}
             onChange={(e) => setWhen({ namePattern: e.target.value || undefined })}
           />
         </Field>
       </div>
 
       <div className="flex flex-col gap-4">
-        <Hand className="!text-[22px]">…then</Hand>
+        <h3 className="m-0 font-title text-[17px] font-bold">…then</h3>
         <Select
           aria-label="What to do"
           value={rule.action.type}
@@ -277,19 +292,13 @@ function Editor({
         >
           <option value="move">put it in a folder</option>
           <option value="trash">send it to the {BIN}</option>
-          <option value="leave">leave it where it is (and stop checking other cards)</option>
+          <option value="leave">leave it where it is (and stop checking other rules)</option>
         </Select>
         {move && (
           <>
-            <Field
-              label="Folder"
-              error={errors.to}
-              htmlFor={id('to')}
-              hint="Folders that don’t exist yet are made for you. Click a word in braces to add it."
-            >
+            <Field label="Folder" error={errors.to} htmlFor={id('to')}>
               <Input
                 id={id('to')}
-                className="font-type"
                 value={move.to}
                 invalid={!!errors.to}
                 onChange={(e) => setAction({ ...move, to: e.target.value })}
@@ -302,15 +311,9 @@ function Editor({
                 setAction({ ...move, to: base ? `${base}/${t}` : t })
               }}
             />
-            <Field
-              label="Rename to (optional)"
-              error={errors.rename}
-              htmlFor={id('rename')}
-              hint="Leave empty to keep the name. The extension is always kept."
-            >
+            <Field label="Rename to (optional)" error={errors.rename} htmlFor={id('rename')}>
               <Input
                 id={id('rename')}
-                className="font-type"
                 placeholder="{name}"
                 value={move.rename ?? ''}
                 invalid={!!errors.rename}
@@ -334,99 +337,117 @@ function Editor({
   )
 }
 
-function Tester({ rules, watched }: { rules: Rule[]; watched: string[] }): React.JSX.Element {
+const ruleColor = (r: Rule): string => {
+  const kinds = r.when.categories ?? []
+  if (kinds.length > 3) return COLOR.spreadsheets
+  return kinds.length ? COLOR[kinds[0]] : folderColor(r.name)
+}
+const ruleKind = (r: Rule): Category => {
+  const kinds = r.when.categories ?? []
+  return kinds.length > 3 || !kinds.length ? 'documents' : kinds[0]
+}
+
+function Tester({
+  rules,
+  watched,
+  name,
+  setName,
+  plan,
+  onPlan
+}: {
+  rules: Rule[]
+  watched: string[]
+  name: string
+  setName: (name: string) => void
+  plan: Plan | null
+  onPlan: (plan: Plan | null) => void
+}): React.JSX.Element {
   const known = useKnown()?.folders ?? null
-  const [name, setName] = useState('Lecture_05 (1).pdf')
   const [folder, setFolder] = useState('')
   const [age, setAge] = useState('0')
-  const [result, setResult] = useState<RuleTestResult | null>(null)
 
   useEffect(() => {
-    if (!name.trim()) return
+    let live = true
     const t = setTimeout(() => {
-      void window.api.testRule(name.trim(), folder, 1, Number(age) || 0, rules).then(setResult)
+      if (!name.trim()) return onPlan(null)
+      void window.api
+        .testRule(name.trim(), folder, 1, Number(age) || 0, rules)
+        .then((r) => live && onPlan(r.plan))
     }, 150)
-    return () => clearTimeout(t)
-  }, [name, folder, age, rules])
+    return () => {
+      live = false
+      clearTimeout(t)
+    }
+  }, [name, folder, age, rules, onPlan])
 
-  const plan = name.trim() ? result?.plan : undefined
   return (
     <div
       data-guide="tester"
-      className="relative rounded-[4px_14px_14px_4px] bg-gradient-to-b from-[#f5dc9c] to-[#e8c574] py-4 pr-6 pl-10 text-ink shadow-[0_10px_20px_rgba(0,0,0,.35)]"
+      className="flex min-h-[66px] flex-wrap items-center gap-x-4 rounded-[20px] bg-panel py-2 pr-5 pl-3.5"
     >
-      {/* The hole of a luggage tag. */}
-      <span className="absolute top-1/2 left-3.5 size-3.5 -translate-y-1/2 rounded-full bg-desk shadow-[inset_0_1px_2px_rgba(0,0,0,.6)]" />
-      <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
-        <Field label="Try a file name" htmlFor="tester-name">
-          <Input
-            id="tester-name"
-            className="w-[300px] !border-[#b8934a]"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </Field>
-        {watched.length > 1 && (
-          <Field label="arriving in" htmlFor="tester-folder">
-            <Select
-              id="tester-folder"
-              className="!border-[#b8934a]"
-              value={folder}
-              onChange={(e) => setFolder(e.target.value)}
-            >
-              {watched.map((f) => (
-                <option key={f} value={f}>
-                  {pathParts(f, known).join(' › ')}
-                </option>
-              ))}
-            </Select>
-          </Field>
+      <FileTile name={name.trim() || 'file'} off={!plan || plan.kind === 'none'} />
+      <div className="min-w-[200px] flex-1">
+        <input
+          id="tester-name"
+          aria-label="Try a file name"
+          placeholder="Try a file name"
+          spellCheck={false}
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          className="h-9 w-full bg-transparent text-[21px] font-bold tracking-[-0.01em] outline-none placeholder:text-muted/60"
+        />
+        {plan?.kind === 'none' && (
+          <p className="m-0 pb-1 text-[13px] text-muted">Stays put · {plan.reason}</p>
         )}
-        <Field label="days old" htmlFor="tester-age">
-          <Input
-            id="tester-age"
-            className="w-[70px] !border-[#b8934a]"
-            type="number"
-            min={0}
-            value={age}
-            onChange={(e) => setAge(e.target.value)}
-          />
-        </Field>
-        <div className="min-w-0 flex-1 pb-1.5 text-[14px]">
-          {plan && result && (
-            <>
-              {plan.kind === 'move' && (
-                <span className="block truncate">
-                  <Hand className="mr-2">goes to</Hand>
-                  <b className="font-type">
-                    {[...pathParts(folderOf(plan.to), known), plan.to.split(/[\\/]/).pop()].join(
-                      ' › '
-                    )}
-                  </b>
-                </span>
-              )}
-              {plan.kind === 'trash' && (
-                <span>
-                  <Hand tone="stamp" className="mr-2">
-                    goes to
-                  </Hand>{' '}
-                  <b className="font-type">the {BIN}</b>
-                </span>
-              )}
-              {plan.kind === 'none' && (
-                <span>
-                  <Hand className="mr-2">stays put:</Hand> {plan.reason.toLowerCase()}
-                </span>
-              )}
-              <span className="block text-[12px] text-ink-muted">
-                {categoryLabel(result.category)}
-                {plan.ruleName ? ` · card “${plan.ruleName}”` : ''}
-              </span>
-            </>
-          )}
-        </div>
       </div>
+      {watched.length > 1 && (
+        <select
+          aria-label="Arriving in"
+          value={folder}
+          onChange={(e) => setFolder(e.target.value)}
+          className="h-9 max-w-[180px] cursor-pointer rounded-lg bg-field px-2.5 text-[14px]"
+        >
+          {watched.map((f) => (
+            <option key={f} value={f}>
+              {pathParts(f, known).join(' › ')}
+            </option>
+          ))}
+        </select>
+      )}
+      <label className="flex items-center gap-2 text-[14px] text-muted">
+        <input
+          id="tester-age"
+          type="number"
+          min={0}
+          value={age}
+          onChange={(e) => setAge(e.target.value)}
+          className="no-spin h-9 w-12 rounded-lg bg-field text-center text-[15px] font-bold text-text outline-none"
+        />
+        days old
+      </label>
     </div>
+  )
+}
+
+function SaveMark({ state }: { state: 'idle' | 'saving' | 'saved' | 'bad' }): React.JSX.Element {
+  const words = { idle: '', saving: 'Saving', saved: 'Saved', bad: 'Not saved' }[state]
+  return (
+    <span role="status" aria-label={words} className="flex size-11 items-center justify-center">
+      {state === 'saving' && <Spinner />}
+      {state === 'saved' && (
+        <span className="saved flex size-8 items-center justify-center rounded-full bg-[#8fcf8b] text-ink">
+          <CheckIcon />
+        </span>
+      )}
+      {state === 'bad' && (
+        <span
+          data-tip={words}
+          className="flex size-8 items-center justify-center rounded-full bg-[#f08f78] text-ink"
+        >
+          <AlertIcon />
+        </span>
+      )}
+    </span>
   )
 }
 
@@ -447,6 +468,11 @@ export default function Rules(): React.JSX.Element {
   // Edited but not yet saved.
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [saved, setSaved] = useState(false)
+  const [name, setName] = useState('Lecture_05 (1).pdf')
+  const [plan, setPlan] = useState<Plan | null>(null)
+  const runner = useRef<HTMLDivElement>(null)
+  const list = useRef<HTMLOListElement>(null)
 
   useEffect(() => {
     void window.api.getSettings().then((s) => {
@@ -461,7 +487,7 @@ export default function Rules(): React.JSX.Element {
   )
   const hasErrors = Object.values(errors).some((e) => Object.keys(e).length)
 
-  // Saves a moment after the last change, once every card is valid.
+  // Saves a moment after the last change, once every rule is valid.
   useEffect(() => {
     if (!rules || !pending || hasErrors) return
     const t = setTimeout(async () => {
@@ -469,6 +495,7 @@ export default function Rules(): React.JSX.Element {
         const latest = await window.api.getSettings()
         await window.api.saveSettings({ ...latest, rules })
         setPending(false)
+        setSaved(true)
         setError(null)
       } catch (e) {
         setError(errorText(e))
@@ -479,143 +506,206 @@ export default function Rules(): React.JSX.Element {
 
   const update = (next: Rule[]): void => {
     setPending(true)
+    setSaved(false)
     setRules(next)
   }
   const change = (r: Rule): void => update(rules!.map((x) => (x.id === r.id ? r : x)))
-  const move = (i: number, d: -1 | 1): void => {
-    const next = [...rules!]
-    ;[next[i], next[i + d]] = [next[i + d], next[i]]
-    update(next)
-  }
+  const { drag, grab, nudge, wasDragged, numberOf, shiftOf } = useReorder(
+    rules ?? [],
+    list,
+    update,
+    () => setOpen(null)
+  )
+
+  useLayoutEffect(() => {
+    const at = rules?.findIndex((r) => r.id === plan?.ruleId) ?? -1
+    const row = list.current?.children[at] as HTMLElement | undefined
+    if (!runner.current) return
+    runner.current.style.opacity = row && !drag ? '1' : '0'
+    runner.current.style.transform = `translateY(${row ? row.offsetTop + 22 : -30}px)`
+  })
 
   if (!rules) return <Spinner />
 
+  const add = (): void => {
+    const r = newRule()
+    update([r, ...rules])
+    setOpen(r.id)
+  }
+
   return (
     <>
-      <DeskTitle
+      <PageHead
         title="Rules"
         actions={
-          <>
-            <span className="text-[13px] text-desk-muted">
-              {hasErrors ? (
-                <span className="font-semibold text-[#f8c9c1]">Fix the marked card to save</span>
-              ) : pending ? (
-                error ? (
-                  'Not saved'
-                ) : (
-                  'Saving…'
-                )
-              ) : (
-                'Saved'
-              )}
-            </span>
-            <Button
-              variant="primary"
-              icon={<PlusIcon />}
-              onClick={() => {
-                const r = newRule()
-                update([r, ...rules])
-                setOpen(r.id)
-              }}
-            >
-              New card
-            </Button>
-          </>
+          <SaveMark
+            state={hasErrors || error ? 'bad' : pending ? 'saving' : saved ? 'saved' : 'idle'}
+          />
         }
-      >
-        A stack of index cards. Tidy reads them top to bottom, and the first card that fits a file
-        decides which folder it goes into.
-      </DeskTitle>
-      {error && <Sticky tone="pink">{error}</Sticky>}
+      />
+      {error && <Notice tone="bad">{error}</Notice>}
 
-      <Tester rules={rules} watched={watched} />
+      <Tester
+        rules={rules}
+        watched={watched}
+        name={name}
+        setName={setName}
+        plan={plan}
+        onPlan={setPlan}
+      />
 
-      <ol className="m-0 flex list-none flex-col gap-4 p-0" data-guide="cards">
-        {rules.map((r, i) => {
-          const errs = errors[r.id] ?? {}
-          const bad = Object.keys(errs).length > 0
-          const s = summary(r, info?.folders ?? null)
-          return (
-            <li key={r.id}>
-              <Paper className={`px-6 pt-0 pb-4 ${r.enabled ? '' : 'opacity-75'}`}>
-                {/* The red line across the top of an index card. */}
-                <div
-                  className={`flex items-center gap-4 border-b-2 pt-3.5 pb-2.5 ${bad ? 'border-stamp' : 'border-[#e0928a]'}`}
-                >
-                  <Hand className="w-6 shrink-0 text-center !text-[24px]">{i + 1}</Hand>
-                  <h3 className="m-0 min-w-0 flex-1 truncate font-type text-[16px] font-bold">
-                    {r.name}
-                  </h3>
-                  {bad && <Hand tone="stamp">needs a fix</Hand>}
+      <div data-guide="cards" className="relative -mt-5 pt-5 pb-8">
+        <div className="absolute top-0 bottom-[71px] left-[25px] w-1.5 bg-raise" />
+        <button
+          type="button"
+          aria-label="New rule"
+          data-tip="New rule"
+          onClick={add}
+          className="group relative mb-3 flex w-full cursor-pointer items-center gap-3"
+        >
+          <span className="flex size-14 shrink-0 items-center justify-center rounded-full bg-accent text-ink transition-transform group-hover:scale-110 [&_svg]:size-7">
+            <PlusIcon />
+          </span>
+          <span className="flex h-[62px] w-[46%] flex-col justify-center gap-2.5 rounded-[18px] border-[3px] border-dashed border-raise px-5 transition-colors group-hover:border-accent">
+            <span className="h-2.5 w-[55%] rounded-full bg-raise" />
+            <span className="h-2 w-[35%] rounded-full bg-raise" />
+          </span>
+        </button>
+        <div ref={runner} aria-hidden="true" className="runner opacity-0">
+          <div className="scale-[1.35]">
+            <FileTile name={name.trim() || 'file'} />
+          </div>
+        </div>
+        <ol ref={list} className="m-0 flex list-none flex-col gap-1 p-0">
+          {rules.map((r, i) => {
+            const errs = errors[r.id] ?? {}
+            const bad = Object.keys(errs).length > 0
+            const s = summary(r, info?.folders ?? null)
+            const isOpen = open === r.id
+            const hit = plan?.ruleId === r.id ? plan : null
+            const color = r.enabled ? ruleColor(r) : '#4f665c'
+            const target =
+              hit?.kind === 'move'
+                ? pathParts(folderOf(hit.to), info?.folders ?? null).join(' › ')
+                : s.then
+            const newName = hit?.kind === 'move' ? baseName(hit.to) : ''
+            return (
+              <li
+                key={r.id}
+                style={drag?.id === r.id ? undefined : { transform: shiftOf(i) }}
+                className={
+                  !drag
+                    ? ''
+                    : drag.id === r.id
+                      ? 'relative z-10'
+                      : 'transition-transform duration-200'
+                }
+              >
+                <div className="flex min-h-[78px] items-center gap-4 pl-2">
+                  <button
+                    type="button"
+                    aria-label={`Move ${r.name}`}
+                    data-tip="Drag to reorder"
+                    onPointerDown={(e) => {
+                      e.preventDefault()
+                      e.currentTarget.focus()
+                      grab(e, r.id, true)
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+                      e.preventDefault()
+                      nudge(r.id, e.key === 'ArrowUp' ? -1 : 1)
+                    }}
+                    style={{ borderColor: color }}
+                    className={`group relative flex size-10 shrink-0 touch-none items-center justify-center rounded-full border-[5px] bg-bg text-[15px] font-extrabold tabular-nums ${
+                      drag?.id === r.id ? 'cursor-grabbing' : 'cursor-grab'
+                    }`}
+                  >
+                    <span className="group-hover:hidden group-focus-visible:hidden">
+                      {numberOf(i)}
+                    </span>
+                    <span className="hidden group-hover:block group-focus-visible:block">
+                      <GripIcon />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Edit ${r.name}`}
+                    aria-expanded={isOpen}
+                    onPointerDown={(e) => grab(e, r.id, false)}
+                    onClick={() => !wasDragged() && setOpen(isOpen ? null : r.id)}
+                    style={{ background: r.enabled ? color : undefined }}
+                    className={`flex min-h-[66px] w-[46%] shrink-0 cursor-pointer items-center gap-3.5 rounded-[18px] py-2 pr-4 pl-3.5 text-left transition-[filter,scale,box-shadow] duration-200 select-none hover:brightness-108 ${
+                      r.enabled ? 'text-ink' : 'bg-panel text-muted'
+                    } ${drag?.id === r.id ? 'cursor-grabbing scale-[1.03] shadow-[0_14px_30px_rgba(0,0,0,.45)]' : ''}`}
+                  >
+                    <KindArt kind={ruleKind(r)} width={32} className="" />
+                    <span className="min-w-0 flex-1">
+                      <span className="line-clamp-2 text-[17px] leading-[1.15] font-extrabold tracking-[-0.02em]">
+                        {r.name}
+                      </span>
+                      <span className="mt-0.5 block truncate text-[13px] font-semibold opacity-70">
+                        {bad ? 'needs a fix' : s.when}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 opacity-60 transition-transform ${isOpen ? 'rotate-180' : ''}`}
+                    >
+                      <DownIcon />
+                    </span>
+                  </button>
+                  <span
+                    className={`hidden w-9 shrink-0 @2xl:block ${hit ? 'trail' : 'trail-off'}`}
+                  />
+                  <span
+                    className={`flex min-w-0 flex-1 items-center gap-3 transition-colors ${hit ? 'text-text' : 'text-muted'}`}
+                  >
+                    {r.action.type === 'move' && (
+                      <span className={r.enabled ? '' : 'opacity-40'}>
+                        <FolderGlyph size={34} color={color} />
+                      </span>
+                    )}
+                    {r.action.type === 'trash' && <TrashIcon />}
+                    <span className="min-w-0">
+                      <span className="block text-[15.5px] leading-tight font-bold">{target}</span>
+                      {newName && newName !== name.trim() && (
+                        <span className="mt-0.5 block truncate text-[13px] text-muted">
+                          {newName}
+                        </span>
+                      )}
+                    </span>
+                  </span>
+                  {isOpen && (
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      icon={<TrashIcon />}
+                      onClick={() => update(rules.filter((x) => x.id !== r.id))}
+                      label="Delete rule"
+                    />
+                  )}
                   <Toggle
                     checked={r.enabled}
-                    label={`Use card ${r.name}`}
+                    label={`Use rule ${r.name}`}
                     onChange={(v) => change({ ...r, enabled: v })}
                   />
                 </div>
-                <div className="grid grid-cols-[64px_minmax(0,1fr)] gap-x-3 gap-y-1 pt-2.5 text-[13.5px]">
-                  <span className="font-type text-[12px] font-bold text-ink-muted uppercase">
-                    when
-                  </span>
-                  <span className="truncate">{s.when}</span>
-                  <span className="font-type text-[12px] font-bold text-ink-muted uppercase">
-                    into
-                  </span>
-                  <span
-                    className={`truncate font-type ${r.action.type === 'trash' ? 'text-stamp' : ''}`}
-                  >
-                    {s.then}
-                  </span>
-                </div>
-                <div className="mt-3 flex items-center gap-2">
-                  <Button
-                    size="sm"
-                    icon={open === r.id ? <XIcon /> : <EditIcon />}
-                    onClick={() => setOpen(open === r.id ? null : r.id)}
-                    label={open === r.id ? 'Close card' : 'Edit card'}
-                  />
-                  <Button
-                    size="sm"
-                    icon={<UpIcon />}
-                    label={`Move ${r.name} up`}
-                    disabled={i === 0}
-                    onClick={() => move(i, -1)}
-                  />
-                  <Button
-                    size="sm"
-                    icon={<DownIcon />}
-                    label={`Move ${r.name} down`}
-                    disabled={i === rules.length - 1}
-                    onClick={() => move(i, 1)}
-                  />
-                  <Button
-                    variant="danger"
-                    size="sm"
-                    icon={<TrashIcon />}
-                    className="ml-auto"
-                    onClick={() => update(rules.filter((x) => x.id !== r.id))}
-                    label="Delete card"
-                  />
-                </div>
-                {open === r.id && (
-                  <Editor
-                    rule={r}
-                    onChange={change}
-                    tokens={tokens}
-                    watched={watched}
-                    errors={errs}
-                  />
+                {isOpen && (
+                  <Panel className="mt-1 mb-4 ml-16 overflow-clip">
+                    <Editor
+                      rule={r}
+                      onChange={change}
+                      tokens={tokens}
+                      watched={watched}
+                      errors={errs}
+                    />
+                  </Panel>
                 )}
-              </Paper>
-            </li>
-          )
-        })}
-      </ol>
-      {rules.length === 0 && (
-        <Paper className="px-6 py-8 text-center text-ink-muted">
-          No cards, so Tidy leaves every file where it is.
-        </Paper>
-      )}
+              </li>
+            )
+          })}
+        </ol>
+      </div>
     </>
   )
 }

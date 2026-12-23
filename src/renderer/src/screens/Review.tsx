@@ -2,32 +2,36 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Screen } from '../../../shared/ipc'
 import type { ActivityEntry, Plan } from '../../../shared/types'
 import {
-  BackIcon,
-  EyeIcon,
+  CheckIcon,
   FolderIcon,
+  HomeIcon,
   MoveIcon,
-  TrashIcon,
-  UndoIcon,
-  XIcon
+  RefreshIcon,
+  UndoAllIcon
 } from '../components/icons'
+import { FileTile } from '../components/FileTile'
 import SortTo from '../components/SortTo'
-import { Button, Checkbox, DeskTitle, Hand, Paper, Spinner, Sticky } from '../components/ui'
+import Scene from '../components/Scene'
+import { useSorting } from '../useSorting'
+import { ActionBar, Button, Group, Notice, PageHead, PickRow, Spinner } from '../components/ui'
 import {
   baseName,
   errorText,
+  files,
   folderOf,
   formatBytes,
   BIN,
   inside,
   joinPath,
   pathParts,
+  shelfOf,
   useKnown,
   useLive
 } from '../lib'
 
-type Kind = 'preview' | 'folder' | 'inbox'
+type Kind = 'preview' | 'folder'
 
-interface Group {
+interface Target {
   key: string
   title: string
   trash: boolean
@@ -35,9 +39,6 @@ interface Group {
 }
 
 const keyOf = (p: Plan): string => p.file.path
-
-const fetchPlans = async (kind: Kind, folder?: string): Promise<Plan[]> =>
-  kind !== 'inbox' ? window.api.preview(folder) : (await window.api.inbox()).map((i) => i.plan)
 
 export default function Review({
   kind,
@@ -72,6 +73,7 @@ export default function Review({
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ActivityEntry[] | null>(null)
   const [undone, setUndone] = useState(0)
+  const { sorting, sort } = useSorting('pile')
   const [error, setError] = useState<string | null>(null)
 
   const show = useCallback((next: Plan[]) => {
@@ -91,14 +93,15 @@ export default function Review({
       await load()
     } catch (e) {
       setError(errorText(e))
+      setPlans([])
     }
   }
-  const load = useCallback(() => fetchPlans(kind, folder).then(show), [kind, folder, show])
+  const load = useCallback(() => window.api.preview(folder).then(show), [folder, show])
 
   useEffect(() => {
     let alive = true
     const run = (): void =>
-      void fetchPlans(kind, folder).then(
+      void window.api.preview(folder).then(
         (next) => alive && show(next),
         (e) => {
           if (!alive) return
@@ -107,19 +110,16 @@ export default function Review({
         }
       )
     run()
-    // The inbox fills while the screen is open; the preview is a snapshot until looked at again.
-    const off = kind === 'inbox' ? window.api.onChange(run) : undefined
     return () => {
       alive = false
-      off?.()
     }
-  }, [kind, folder, show])
+  }, [folder, show])
 
   const actionable = useMemo(() => plans?.filter((p) => p.kind !== 'none') ?? [], [plans])
   const left = useMemo(() => plans?.filter((p) => p.kind === 'none') ?? [], [plans])
 
   const groups = useMemo(() => {
-    const map = new Map<string, Group>()
+    const map = new Map<string, Target>()
     for (const p of actionable) {
       const k = p.kind === 'move' ? folderOf(p.to).toLowerCase() : '__trash'
       let g = map.get(k)
@@ -160,18 +160,15 @@ export default function Review({
     setBusy(true)
     setError(null)
     try {
-      setResult(await window.api.apply(chosen))
+      const sorted = await sort(chosen)
+      setPlans([])
+      setResult(sorted)
       await load()
     } catch (e) {
       setError(errorText(e))
     } finally {
       setBusy(false)
     }
-  }
-
-  const dismiss = async (): Promise<void> => {
-    await window.api.dismissInbox(chosen.map(keyOf))
-    await load()
   }
 
   const failed = result?.filter((e) => e.kind === 'failed') ?? []
@@ -185,209 +182,177 @@ export default function Review({
   }
   const done = (result?.length ?? 0) - failed.length
 
+  const lookAgain = (): void => {
+    setError(null)
+    void load().catch((e) => setError(errorText(e)))
+  }
+
+  const title =
+    kind === 'folder' ? `Sort ${pathParts(folder ?? '', known).pop()}` : 'Sort what is waiting'
+
+  if (sorting)
+    return (
+      <>
+        <PageHead title={title} />
+        {sorting}
+      </>
+    )
+
   return (
     <>
-      <DeskTitle
-        title={
-          kind === 'folder'
-            ? `Sort ${pathParts(folder ?? '', known).pop()}`
-            : kind === 'preview'
-              ? 'Sort what is waiting'
-              : 'Waiting for your yes'
-        }
+      <PageHead
+        title={title}
         actions={
-          kind !== 'inbox' && (
-            <div className="flex gap-2">
-              {pickAnother && (
-                <Button size="sm" icon={<FolderIcon />} onClick={pickAnother} disabled={busy}>
-                  Choose another…
-                </Button>
-              )}
+          <>
+            {pickAnother && (
               <Button
+                label="Choose another…"
                 size="sm"
-                icon={<EyeIcon />}
-                onClick={() => {
-                  setError(null)
-                  void load().catch((e) => setError(errorText(e)))
-                }}
+                icon={<FolderIcon />}
+                onClick={pickAnother}
                 disabled={busy}
-              >
-                Look again
-              </Button>
-            </div>
-          )
+              />
+            )}
+            <Button
+              label="Look again"
+              size="sm"
+              icon={<RefreshIcon />}
+              onClick={lookAgain}
+              disabled={busy}
+            />
+          </>
         }
       >
-        {kind === 'folder' && <span className="block break-all">{folder}</span>}
-        {kind === 'folder'
-          ? 'The files in this folder, and the folders Tidy would make for them by subject. Subfolders are left alone. Untick what should stay, then press Sort.'
-          : kind === 'preview'
-            ? 'Files already in your watched folders, and where each would go. Untick what should stay. Nothing moves until you press Sort.'
-            : 'New files Tidy is holding until you say yes. Switch “Ask me first” off in Settings to sort them straight away.'}
-      </DeskTitle>
+        {kind === 'folder' && <span className="selectable break-all">{folder}</span>}
+      </PageHead>
 
-      {result && (
-        <Sticky
-          tone={failed.length ? 'pink' : 'green'}
-          action={
-            <div className="flex gap-2">
-              {done > 1 && batch && !undone && (
-                <Button size="sm" icon={<UndoIcon />} onClick={() => void undoAll(batch)}>
-                  Undo all {done}
-                </Button>
-              )}
-              <Button size="sm" icon={<BackIcon />} onClick={() => go('home')}>
-                Back to the desk
-              </Button>
-            </div>
-          }
-        >
-          {undone
-            ? `Put ${undone} paper${undone > 1 ? 's' : ''} back where they were. `
-            : done > 0 &&
-              `Filed ${done} paper${done > 1 ? 's' : ''}. Each one can be undone from the desk. `}
-          {failed.length > 0 && `${failed.length} couldn’t be moved: ${failed[0].error}.`}
-        </Sticky>
-      )}
       {sortTo && (
-        <Paper className="flex items-center gap-3 px-6 py-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="text-[14px] font-semibold">Sort into</span>
           <SortTo
             value={sortTo}
             disabled={busy || plans === null}
             onChange={(p) => void changeTarget(p)}
           />
-        </Paper>
-      )}
-      {error && <Sticky tone="pink">{error}</Sticky>}
-
-      {plans === null ? (
-        <div className="flex items-center gap-2 text-desk-muted">
-          <Spinner /> Going through your folders…
         </div>
-      ) : actionable.length === 0 && error ? null : actionable.length === 0 ? (
-        <Paper className="flex flex-col items-center gap-1 px-6 py-12 text-center" guide="review">
-          <Hand className="!text-[30px]">
-            {kind !== 'inbox' ? 'All filed!' : 'Nothing waiting.'}
-          </Hand>
-          <p className="m-0 text-ink-muted">
-            {kind !== 'inbox'
-              ? left.length
-                ? `${left.length} file${left.length > 1 ? 's are' : ' is'} left alone on purpose. The note below says why.`
-                : kind === 'folder'
-                  ? 'There are no loose files in this folder.'
-                  : 'There are no files in your watched folders.'
-              : 'New files show up here while “Ask me first” is on.'}
-          </p>
-        </Paper>
-      ) : (
-        <div className="flex flex-col gap-5" data-guide="review">
-          <Paper className="px-6 py-2">
-            <div className="flex items-center gap-3 border-b-2 border-paper-line py-2.5">
-              <Checkbox
-                label="Tick every file"
-                checked={chosen.length === actionable.length}
-                indeterminate={chosen.length > 0 && chosen.length < actionable.length}
-                onChange={(v) => toggle(actionable.map(keyOf), v)}
-              />
-              <span className="flex-1 font-type text-[13px] font-bold tracking-wide uppercase">
-                File
-              </span>
-              <span className="w-[300px] font-type text-[13px] font-bold tracking-wide uppercase">
-                Goes to
-              </span>
-              <span className="w-[120px]" />
-            </div>
-            <ul className="m-0 list-none p-0">
-              {groups.flatMap((g) =>
-                g.plans.map((p) => {
-                  const newName = p.kind === 'move' ? baseName(p.to) : p.file.name
-                  return (
-                    <li key={keyOf(p)} className="border-b border-paper-line last:border-b-0">
-                      <label className="flex cursor-pointer items-center gap-3 py-2.5">
-                        <Checkbox
-                          label={`File ${p.file.name}`}
-                          checked={selected.has(keyOf(p))}
-                          onChange={(v) => toggle([keyOf(p)], v)}
-                        />
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-[14px] font-semibold">
-                            {p.file.name}
-                          </span>
-                          <span className="block truncate text-[12px] text-ink-muted">
-                            {newName !== p.file.name && <>will be named “{newName}” · </>}
-                            {formatBytes(p.file.size)} · {p.ruleName}
-                          </span>
-                        </span>
-                        <span className="w-[300px] min-w-0">
-                          <span
-                            className={`inline-flex max-w-full items-center gap-1.5 truncate rounded-[5px] border px-2 py-0.5 text-[12px] font-semibold ${g.trash ? 'border-[#e5b8b0] bg-[#fbeae6] text-stamp' : 'border-[#e3cf9b] bg-[#f6ecd0] text-[#5a4520]'}`}
-                          >
-                            {g.trash ? <TrashIcon /> : <FolderIcon />}
-                            <span className="truncate">{g.trash ? BIN : goesTo(g.title)}</span>
-                          </span>
-                        </span>
-                        <span className="w-[120px] text-right" onClick={(e) => e.preventDefault()}>
-                          <Button size="sm" icon={<MoveIcon />} onClick={() => void elsewhere(p)}>
-                            Elsewhere…
-                          </Button>
-                        </span>
-                      </label>
-                    </li>
-                  )
-                })
-              )}
-            </ul>
-          </Paper>
+      )}
 
-          <div className="sticky bottom-0 -mx-9 flex items-center justify-between gap-3 bg-desk-deep/95 px-9 py-3.5 backdrop-blur">
-            <span className="text-desk-muted">
-              <Hand tone="desk" className="mr-1.5 !text-[22px]">
-                {chosen.length}
-              </Hand>
-              of {actionable.length} ticked
-              {chosen.some((p) => p.kind === 'trash') && ` · copies go to the ${BIN}`}
-            </span>
-            <div className="flex gap-2.5">
-              {kind === 'inbox' && (
+      {result && (
+        <Scene
+          kind={undone ? 'back' : failed.length ? 'error' : 'done'}
+          title={
+            undone
+              ? `${files(undone)} put back`
+              : failed.length
+                ? `${files(failed.length)} stuck`
+                : `${files(done)} sorted`
+          }
+          sub={
+            !undone &&
+            failed.length > 0 &&
+            `${failed[0].error}${done ? ` · ${files(done)} sorted` : ''}`
+          }
+          corner={
+            <>
+              {done > 1 && batch && !undone && (
                 <Button
-                  icon={<XIcon />}
-                  disabled={!chosen.length || busy}
-                  onClick={() => void dismiss()}
-                >
-                  Leave them
-                </Button>
+                  label={`Undo all ${done}`}
+                  size="sm"
+                  icon={<UndoAllIcon />}
+                  onClick={() => void undoAll(batch)}
+                />
               )}
               <Button
-                variant="primary"
-                icon={busy ? <Spinner /> : <FolderIcon />}
-                disabled={!chosen.length || busy}
-                onClick={() => void apply()}
-              >
-                Sort {chosen.length} file{chosen.length === 1 ? '' : 's'}
-              </Button>
-            </div>
-          </div>
+                label="Back to Home"
+                size="sm"
+                icon={<HomeIcon />}
+                onClick={() => go('home')}
+              />
+            </>
+          }
+        />
+      )}
+      {error && <Notice tone="bad">{error}</Notice>}
+
+      {plans === null ? (
+        <Scene kind="search" title="Reading your files" />
+      ) : actionable.length > 0 ? (
+        <div className="flex flex-col gap-4" data-guide="review">
+          {groups.map((g) => (
+            <Group
+              key={g.key}
+              title={goesTo(g.title)}
+              trash={g.trash}
+              folder={g.trash ? undefined : baseName(shelfOf(joinPath(g.title, 'x')))}
+              items={g.plans}
+              idOf={keyOf}
+              selected={(id) => selected.has(id)}
+              onSelect={toggle}
+              row={(p) => {
+                const newName = p.kind === 'move' ? baseName(p.to) : p.file.name
+                return (
+                  <PickRow
+                    key={keyOf(p)}
+                    checked={selected.has(keyOf(p))}
+                    onChange={(v) => toggle([keyOf(p)], v)}
+                    tile={<FileTile name={p.file.name} off={!selected.has(keyOf(p))} />}
+                    name={p.file.name}
+                    sub={
+                      <>
+                        {newName !== p.file.name && `will be named “${newName}” · `}
+                        {formatBytes(p.file.size)}
+                      </>
+                    }
+                    action={
+                      <Button
+                        size="sm"
+                        icon={<MoveIcon />}
+                        label="Put it somewhere else…"
+                        onClick={() => void elsewhere(p)}
+                      />
+                    }
+                  />
+                )
+              }}
+            />
+          ))}
         </div>
+      ) : (
+        !error && !result && <Scene kind="empty" title="All sorted" guide="review" />
       )}
 
-      {kind !== 'inbox' && left.length > 0 && (
-        <div className="w-[400px] rotate-[-0.6deg] bg-[#fbeea0] px-5 py-4 text-ink shadow-[0_8px_16px_rgba(0,0,0,.35)]">
-          <Hand className="!text-[22px]">Left where they are</Hand>
-          <ul className="m-0 mt-2 list-none p-0 text-[13px]">
+      {left.length > 0 && (
+        <section className="px-4 pb-6">
+          <h2 className="m-0 text-[14px] font-bold text-muted">Left where they are</h2>
+          <ul className="m-0 mt-2 list-none p-0 text-[13px] text-muted">
             {left.map((p) => (
-              <li
-                key={keyOf(p)}
-                className="flex justify-between gap-3 border-b border-black/10 py-1 last:border-b-0"
-              >
+              <li key={keyOf(p)} className="flex justify-between gap-4 py-1">
                 <span className="truncate">{p.file.name}</span>
-                <span className="shrink-0 text-ink-muted">
-                  {p.kind === 'none' && p.reason.toLowerCase()}
-                </span>
+                <span className="shrink-0">{p.kind === 'none' && p.reason.toLowerCase()}</span>
               </li>
             ))}
           </ul>
-        </div>
+        </section>
+      )}
+
+      {actionable.length > 0 && (
+        <ActionBar
+          info={
+            <>
+              <b className="text-text tabular-nums">{chosen.length}</b> of {actionable.length}{' '}
+              ticked
+              {chosen.some((p) => p.kind === 'trash') && ` · exact copies go to the ${BIN}`}
+            </>
+          }
+        >
+          <Button
+            label={`Sort ${files(chosen.length)}`}
+            variant="primary"
+            icon={busy ? <Spinner /> : <CheckIcon />}
+            disabled={!chosen.length || busy}
+            onClick={() => void apply()}
+          />
+        </ActionBar>
       )}
     </>
   )

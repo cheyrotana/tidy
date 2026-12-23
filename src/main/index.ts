@@ -11,13 +11,14 @@ import {
   Tray
 } from 'electron'
 import { existsSync, statSync } from 'node:fs'
-import { readdir, stat } from 'node:fs/promises'
+import { readdir, stat, statfs } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
 import type { DriveProgress, Plan, Rule, Settings } from '../shared/types'
+import { Sizes } from './engine/sizes'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
 import { Tidy } from './engine/tidy'
 import {
@@ -49,20 +50,19 @@ function showWindow(screen?: Screen): void {
 
 function createWindow(show = true): void {
   window = new BrowserWindow({
-    width: 1080,
-    height: 720,
-    minWidth: 820,
+    width: 1180,
+    height: 780,
+    minWidth: 860,
     minHeight: 540,
     title: 'Tidy',
     show: false,
     autoHideMenuBar: true,
     icon,
-    // The desk runs up under the window buttons, so the whole window is one surface.
-    backgroundColor: '#2e3a40',
+    backgroundColor: '#1d2925',
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin'
       ? {}
-      : { titleBarOverlay: { color: '#2e3a40', symbolColor: '#e9eef1', height: 44 } }),
+      : { titleBarOverlay: { color: '#1d2925', symbolColor: '#e7eadd', height: 44 } }),
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       sandbox: false,
@@ -114,7 +114,9 @@ function buildTrayMenu(tidy: Tidy): void {
     Menu.buildFromTemplate([
       { label: 'Open Tidy', click: () => showWindow('home') },
       { label: 'Sort watched folders…', click: () => showWindow('preview') },
-      ...(inbox ? [{ label: `Review inbox (${inbox})`, click: () => showWindow('inbox') }] : []),
+      ...(inbox
+        ? [{ label: `Waiting for your yes (${inbox})`, click: () => showWindow('home') }]
+        : []),
       ...(s.autoSort
         ? [
             { type: 'separator' as const },
@@ -157,7 +159,9 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     if (folder) demoOnly(folder)
     return tidy.preview(folder)
   })
-  handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans))
+  handle(CHANNELS.apply, (plans: Plan[]) =>
+    tidy.apply(plans, false, (done) => window?.webContents.send(EVENTS.sortProgress, done))
+  )
   handle(CHANNELS.inbox, () => tidy.inbox())
   handle(CHANNELS.shelves, () => tidy.shelves())
   handle(CHANNELS.dismissInbox, (paths: string[]) => tidy.dismiss(paths))
@@ -172,9 +176,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
       .toLowerCase()
       .startsWith((resolve(sandbox ?? '') + sep).toLowerCase())
     if (sandbox && !inside) {
-      throw new Error(
-        'This is the demo, so it only works on folders inside the demo. To use a real drive, open Tidy itself (npm run dev).'
-      )
+      throw new Error('The demo only opens its own folders')
     }
   }
   const progress = (p: DriveProgress): void => window?.webContents.send(EVENTS.driveProgress, p)
@@ -193,8 +195,8 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     const failed = await shell.openPath(p)
     if (failed) throw new Error(failed)
   })
-  handle(CHANNELS.drives, async () => {
-    if (sandbox) return ['drive-d', 'drive-e'].map((d) => join(sandbox!, d))
+  const drives = async (): Promise<string[]> => {
+    if (sandbox) return ['Drive D', 'Drive E'].map((d) => join(sandbox!, d))
     if (process.platform !== 'win32') {
       const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
       const volumes = names.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
@@ -210,7 +212,25 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
       )
     )
     return letters.filter((_, i) => there[i])
+  }
+  handle(CHANNELS.drives, drives)
+  handle(CHANNELS.driveSpace, async () => {
+    const known = await Promise.all(
+      (await drives()).map(async (path) => {
+        const s = await statfs(path).catch(() => null)
+        return s && { path, total: s.blocks * s.bsize, free: s.bfree * s.bsize }
+      })
+    )
+    return known.filter((d) => d !== null)
   })
+  const sizes = new Sizes()
+  handle(CHANNELS.scanSizes, async (root: string) => {
+    demoOnly(root)
+    if (!(await drives()).includes(root)) throw new Error('That drive is no longer there.')
+    return sizes.scan(root, (p) => window?.webContents.send(EVENTS.sizeProgress, p))
+  })
+  handle(CHANNELS.stopSizes, () => sizes.stop())
+  handle(CHANNELS.openSize, (folder: string) => sizes.open(folder))
   handle(CHANNELS.pickFolder, async () => {
     // The end-to-end check cannot click a system dialog.
     if (sandbox && process.env['TIDY_PICK']) return process.env['TIDY_PICK']
@@ -244,7 +264,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     const tidy = new Tidy({
       known: knownFolders(),
       sortTo: sandbox
-        ? join(sandbox, 'drive-d')
+        ? join(sandbox, 'Drive D')
         : process.platform === 'win32' && existsSync('D:\\')
           ? 'D:\\'
           : undefined,

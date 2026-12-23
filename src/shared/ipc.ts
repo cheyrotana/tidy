@@ -1,6 +1,9 @@
 import type { TidyApi } from './types'
 
-type Invokable = Exclude<keyof TidyApi, 'onChange' | 'onNavigate' | 'onDriveProgress'>
+type Invokable = Exclude<
+  keyof TidyApi,
+  'onChange' | 'onNavigate' | 'onDriveProgress' | 'onSizeProgress' | 'onSortProgress'
+>
 
 export const CHANNELS: Record<Invokable, string> = {
   getSettings: 'tidy:get-settings',
@@ -19,6 +22,10 @@ export const CHANNELS: Record<Invokable, string> = {
   testRule: 'tidy:test-rule',
   pickFolder: 'tidy:pick-folder',
   drives: 'tidy:drives',
+  driveSpace: 'tidy:drive-space',
+  scanSizes: 'tidy:scan-sizes',
+  stopSizes: 'tidy:stop-sizes',
+  openSize: 'tidy:open-size',
   scanDrive: 'tidy:scan-drive',
   scanSpace: 'tidy:scan-space',
   search: 'tidy:search',
@@ -33,17 +40,10 @@ export const CHANNELS: Record<Invokable, string> = {
 export const EVENTS = {
   changed: 'tidy:changed',
   navigate: 'tidy:navigate',
-  driveProgress: 'tidy:drive-progress'
+  driveProgress: 'tidy:drive-progress',
+  sizeProgress: 'tidy:size-progress',
+  sortProgress: 'tidy:sort-progress'
 } as const
 
 export type Screen =
-  | 'home'
-  | 'preview'
-  | 'folder'
-  | 'inbox'
-  | 'rules'
-  | 'folders'
-  | 'settings'
-  | 'drive'
-  | 'space'
-  | 'search'
+  'home' | 'preview' | 'folder' | 'rules' | 'folders' | 'settings' | 'drive' | 'space' | 'search'
