@@ -6,7 +6,7 @@ import { withDefaults } from './defaults'
 import type { KnownFolders } from './template'
 
 const MAX_ACTIVITY = 2000
-const MAX_KEPT = 1000
+const MAX_KEPT = 5000
 
 function readJson<T>(file: string): T | null {
   try {

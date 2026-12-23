@@ -181,3 +181,11 @@ describe('sorting a whole drive', () => {
     expect(map.folders.some((f) => f.name === 'UniFinder')).toBe(false)
   })
 })
+
+describe('Mac apps and libraries', () => {
+  it('are left whole, since each one is a folder', () => {
+    expect(keepTogether('Preview.app', ['Contents'])).toBe('app')
+    expect(keepTogether('Photos Library.photoslibrary', ['database'])).toBe('app')
+    expect(keepTogether('Job application', ['cv.pdf'])).toBe(null)
+  })
+})

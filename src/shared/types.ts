@@ -58,6 +58,7 @@ export interface WordList {
 export interface Learned {
   folder: string
   words: string[]
+  text?: string[]
   count: number
   at: number
 }
@@ -121,6 +122,8 @@ export interface Settings {
   folders: WatchedFolder[]
   /** In order: the first enabled rule that matches decides. */
   rules: Rule[]
+  autoSort: boolean
+  sortTo: string
   /** 'auto': tidy new files as they arrive. 'ask': hold them in the inbox for review. */
   mode: 'auto' | 'ask'
   /** Wait until a file has not changed for this long before touching it. */
@@ -189,9 +192,12 @@ export interface InboxItem {
 
 export interface Status {
   watching: string[]
+  autoSort: boolean
+  sortTo: string
   paused: boolean
   mode: Settings['mode']
   inbox: number
+  undoable: number
   today: { files: number; duplicateBytes: number }
   week: { files: number; duplicateBytes: number }
   problems: { folder: string; error: string }[]
@@ -224,10 +230,10 @@ export interface TidyApi {
   undo(entryId: string): Promise<ActivityEntry>
   /** Undo everything filed together: one press of File, or a whole drive clean-up. */
   undoBatch(batch: string): Promise<{ undone: number; failed: number }>
+  undoAll(): Promise<{ undone: number; failed: number }>
   /** Move a file Tidy filed into another folder, and remember files like it go there. */
   refile(entryId: string, folder: string): Promise<ActivityEntry>
-  /** What "Tidy now" would do to the files already in the watched folders. */
-  preview(): Promise<Plan[]>
+  preview(folder?: string): Promise<Plan[]>
   /** Carry out these plans (as returned by preview or inbox). */
   apply(plans: Plan[]): Promise<ActivityEntry[]>
   /** The folders Tidy has filed into, most used first. */
@@ -246,6 +252,7 @@ export interface TidyApi {
     rules?: Rule[]
   ): Promise<RuleTestResult>
   pickFolder(): Promise<string | null>
+  drives(): Promise<string[]>
   search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
   openFile(path: string): Promise<void>
   /** Find space to free in the watched folders (root null) or in a drive or folder. */

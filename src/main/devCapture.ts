@@ -127,7 +127,15 @@ export async function endToEnd(
     check('nothing moved before setup', existsSync(join(dl, 'Old notes.pdf')))
     check('tray icon created', hasTray())
 
-    check('press Start filing', await click(`b.textContent.includes('Start filing')`))
+    check(
+      'automatic sorting is off until chosen',
+      !tidy.settings.autoSort && tidy.status().watching.length === 0
+    )
+    await js(
+      `[...document.querySelectorAll('label')].find(l => l.innerText.includes('Sort new files automatically')).click()`
+    )
+    await wait(300)
+    check('press Start', await click(`b.textContent.includes('Start using Tidy')`))
     await wait(1200)
     check('home shows after setup', /recently sorted/i.test(await text()))
     check('setup saved, not paused', tidy.settings.paused === false)
@@ -390,6 +398,24 @@ export async function endToEnd(
     )
     check('empty folder removed', !existsSync(join(dl, 'Left empty')))
     check('freed space reported', (await text()).includes('Freed'))
+    go('home')
+    await wait(600)
+
+    const picked = join(dirname(dirname(dl)), 'picked')
+    mkdirSync(picked, { recursive: true })
+    writeFileSync(join(picked, 'holiday.mp4'), 'v')
+    process.env['TIDY_PICK'] = picked
+    check('choose a folder to sort', await click(`b.textContent.includes('Choose a folder')`))
+    await wait(1200)
+    check('its files are listed, not moved', existsSync(join(picked, 'holiday.mp4')))
+    check('press Sort for that folder', await click(`/^Sort 1 file$/.test(b.textContent.trim())`))
+    await wait(1200)
+    check(
+      'sorted into a named folder in the sort place',
+      existsSync(
+        join(tidy.status().sortTo, 'Videos', String(new Date().getFullYear()), 'holiday.mp4')
+      )
+    )
     go('home')
     await wait(600)
 

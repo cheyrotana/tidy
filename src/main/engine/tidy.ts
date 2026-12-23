@@ -41,6 +41,9 @@ import {
 } from './space'
 import { setOcr } from './ocr'
 import { learn, recall } from './learn'
+import { organize, type Doc } from './organize'
+import { BIN, isMac } from './platform'
+import { wordsOf } from './similar'
 import { SearchIndex } from './search'
 import { Store } from './store'
 import { destinationFolder, type KnownFolders } from './template'
@@ -53,6 +56,7 @@ const MB = 1024 * 1024
 export interface TidyDeps {
   known: KnownFolders
   dataDir: string
+  sortTo?: string
   trash(filePath: string): Promise<void>
   notify(title: string, body: string): void
   /** Something the window shows has changed. */
@@ -68,7 +72,7 @@ export function unsafeFolder(folder: string, known: KnownFolders): string | null
   if (path.dirname(p) === p) {
     // Other drives are fine (programs and code on them are left alone); the Windows drive is not.
     return key(p) === key(path.parse(known.home).root)
-      ? 'Tidy will not sort the whole Windows drive. Pick a folder on it, or another drive.'
+      ? 'Tidy will not sort the whole system drive. Pick a folder on it, or another drive.'
       : null
   }
   if (key(p) === key(known.home))
@@ -157,12 +161,14 @@ export class Tidy {
   }
 
   searchRoots(): string[] {
+    const sorted = this.sortTo()
     const drives = this.settings.folders.filter((f) => f.enabled && f.drive).map((f) => f.drive!)
     const all = [
       ...drives,
       ...this.watchedFolders(),
       this.deps.known.documents,
-      this.deps.known.desktop
+      this.deps.known.desktop,
+      ...(path.dirname(sorted) === sorted ? [] : [sorted])
     ]
     const unique = [...new Map(all.map((r) => [key(r), r])).values()]
     return unique.filter(
@@ -187,7 +193,7 @@ export class Tidy {
 
   private configure(registerLogin = true): void {
     const s = this.settings
-    const folders = s.paused ? [] : s.folders.filter((f) => f.enabled).map((f) => f.path)
+    const folders = this.watchedFolders()
     setOcr(s.readScans)
     // Telegram and the like save into their own folder inside Downloads: watch that too.
     this.appParent.clear()
@@ -200,7 +206,7 @@ export class Tidy {
       }
     }
     const apps = [...this.appParent.keys()].map((k) => this.appPath(k))
-    this.watcher.set([...folders, ...apps], s.settleSeconds * 1000)
+    this.watcher.set(this.sorting() ? [...folders, ...apps] : [], s.settleSeconds * 1000)
     if (registerLogin) this.deps.setRunAtLogin(s.runAtLogin)
   }
 
@@ -213,6 +219,9 @@ export class Tidy {
       const why = f.enabled && unsafeFolder(f.path, this.deps.known)
       if (why) throw new Error(why)
     }
+    const wholeDrive = !isMac && path.dirname(next.sortTo) === next.sortTo
+    const badTarget = next.sortTo && !wholeDrive && unsafeFolder(next.sortTo, this.deps.known)
+    if (badTarget) throw new Error(badTarget)
     const ids = new Set<string>()
     const rules = next.rules.map((r) => {
       const id = !r.id || ids.has(r.id) ? randomUUID() : r.id
@@ -241,12 +250,25 @@ export class Tidy {
     )
   }
 
+  private sortTo(): string {
+    return this.settings.sortTo || this.deps.sortTo || this.deps.known.documents
+  }
+
+  private sorting(): boolean {
+    return this.settings.autoSort && !this.settings.paused
+  }
+
   private watchedFolders(): string[] {
     return this.settings.folders.filter((f) => f.enabled).map((f) => f.path)
   }
 
-  private plan(file: Parameters<typeof planFile>[0], onlyAge = false, rules?: Rule[]): Plan {
-    if (this.store.isKept(file.path))
+  private plan(
+    file: Parameters<typeof planFile>[0],
+    onlyAge = false,
+    rules?: Rule[],
+    includeKept = false
+  ): Plan {
+    if (!includeKept && this.store.isKept(file.path))
       return { kind: 'none', file, reason: 'You moved this back, so Tidy leaves it' }
     return planFile(
       file,
@@ -267,22 +289,27 @@ export class Tidy {
     return index
   }
 
+  private async namesToSort(folder: string): Promise<string[]> {
+    const why = unsafeFolder(folder, this.deps.known)
+    if (why) throw new Error(why)
+    const names = await fs.readdir(folder).catch(() => {
+      throw new Error(`Tidy can't open ${folder}.`)
+    })
+    if (path.dirname(folder) !== folder && keepTogether(path.basename(folder), names)) {
+      throw new Error(
+        'That folder is a program or a code project, so its files must stay as they are.'
+      )
+    }
+    return names
+  }
+
   /** Look through a whole drive and say where everything on it would go. Moves nothing. */
   async scanDrive(
     root: string,
     progress: (p: DriveProgress) => void = () => {}
   ): Promise<DriveScan> {
     root = path.resolve(root)
-    const why = unsafeFolder(root, this.deps.known)
-    if (why) throw new Error(why)
-    const top = await fs.readdir(root).catch(() => {
-      throw new Error(`Tidy can't open ${root}.`)
-    })
-    if (path.dirname(root) !== root && keepTogether(path.basename(root), top)) {
-      throw new Error(
-        'That folder is a program or a code project, so its files must stay as they are.'
-      )
-    }
+    await this.namesToSort(root)
     const map = await walkDrive(root, {
       onProgress: (count, folder) => progress({ stage: 'looking', count, folder })
     })
@@ -392,8 +419,9 @@ export class Tidy {
     file: FileInfo
   ): Promise<{ plan: Plan; topic: string | null; unsure: boolean } | null> {
     const { contentSort, topics, types, contentFolder } = this.settings
+    const kept = this.store.isKept(file.path)
     const known = recall(this.settings.learned, file.name)
-    if (known && !this.store.isKept(file.path) && key(known.folder) !== key(file.folder)) {
+    if (known && !kept && key(known.folder) !== key(file.folder)) {
       return {
         plan: {
           kind: 'move',
@@ -411,7 +439,7 @@ export class Tidy {
       (f) => f.drive && key(f.path) === key(file.folder)
     )?.drive
     if (drive) {
-      if (this.store.isKept(file.path) || builtInSkip(file, this.settings)) return null
+      if (kept || builtInSkip(file, this.settings)) return null
       const plan = await planOnDrive(file, await this.driveIndex(drive), types)
       if (!plan)
         return {
@@ -423,7 +451,7 @@ export class Tidy {
       return { plan, topic: plan.kind === 'move' ? plan.ruleName.split(' · ')[0] : null, unsure }
     }
     if (!contentSort || (!topics.length && !types.length)) return null
-    if (this.store.isKept(file.path) || builtInSkip(file, this.settings)) return null
+    if (kept || builtInSkip(file, this.settings)) return null
     const text = canRead(file.ext) ? await readText(file.path, file.ext) : ''
     const guess = classify(file.name, text, topics, types)
     if (!guess.topic && !guess.type) return null
@@ -465,7 +493,7 @@ export class Tidy {
 
   // A new or changed file in a watched folder.
   private async arrived(filePath: string, folder: string): Promise<void> {
-    if (this.settings.paused) return
+    if (!this.sorting()) return
     const k = key(filePath)
     const placedAt = this.placed.get(k)
     if (placedAt && this.now() - placedAt < 60_000) return
@@ -493,7 +521,7 @@ export class Tidy {
 
   private async sweepAgeRules(): Promise<void> {
     if (
-      this.settings.paused ||
+      !this.sorting() ||
       !this.settings.rules.some((r) => r.enabled && r.when.olderThanDays != null)
     )
       return
@@ -508,6 +536,69 @@ export class Tidy {
     }
   }
 
+  private async organizeFolder(dir: string, names: string[]): Promise<Plan[]> {
+    const plans: Plan[] = []
+    const docs: Doc[] = []
+    const read = async (name: string): Promise<void> => {
+      const file = await this.infoFor(path.join(dir, name), dir)
+      if (!file) return
+      const skip = builtInSkip(file, this.settings)
+      const ruled = this.plan(file, false, undefined, true)
+      if (skip || (ruled.kind === 'none' && ruled.reason === 'Left in place')) {
+        plans.push(ruled)
+        return
+      }
+      const known = recall(this.settings.learned, file.name)
+      if (known && key(known.folder) !== key(dir)) {
+        plans.push({
+          kind: 'move',
+          file,
+          to: path.join(known.folder, file.name),
+          ruleId: 'learned',
+          ruleName: `Like files you put in ${path.basename(known.folder)}`
+        })
+        return
+      }
+      const small = file.size < 25 * MB
+      docs.push({
+        file,
+        text: small && canRead(file.ext) ? await readText(file.path, file.ext) : ''
+      })
+    }
+    const queue = [...names]
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (let name = queue.shift(); name !== undefined; name = queue.shift()) await read(name)
+      })
+    )
+    docs.sort((a, b) => a.file.name.localeCompare(b.file.name))
+    const { topics, types } = this.settings
+    const taught = this.settings.learned
+      .filter((l) => key(l.folder) !== key(dir))
+      .map((l) => ({ folder: l.folder, words: l.text ?? [] }))
+    for (const plan of organize(docs, this.sortTo(), topics, types, taught).values())
+      plans.push(
+        categoryOf(plan.file.name, plan.file.ext) === 'images' ? plan : await this.renamed(plan)
+      )
+    return plans
+  }
+
+  private async planIn(
+    dir: string,
+    home: string,
+    names: string[],
+    onlyAge: boolean
+  ): Promise<Plan[]> {
+    const plans: Plan[] = []
+    for (const name of names) {
+      const file = await this.infoFor(path.join(dir, name), home)
+      if (!file) continue
+      const byContent = onlyAge ? null : await this.contentPlan(file)
+      plans.push(await this.renamed(byContent?.plan ?? this.plan(file, onlyAge)))
+    }
+    return plans
+  }
+
   private async scan(onlyAge = false): Promise<Plan[]> {
     const plans: Plan[] = []
     const apps = [...this.appParent.keys()].map((k) => ({
@@ -517,19 +608,16 @@ export class Tidy {
     const places = [...this.watchedFolders().map((f) => ({ dir: f, home: f })), ...apps]
     for (const { dir, home } of places) {
       const names = await fs.readdir(dir).catch(() => [] as string[])
-      for (const name of names) {
-        const file = await this.infoFor(path.join(dir, name), home)
-        if (!file) continue
-        const byContent = onlyAge ? null : await this.contentPlan(file)
-        plans.push(await this.renamed(byContent?.plan ?? this.plan(file, onlyAge)))
-      }
+      plans.push(...(await this.planIn(dir, home, names, onlyAge)))
     }
     return plans
   }
 
-  /** What "Tidy now" would do with the files already in the watched folders. */
-  async preview(): Promise<Plan[]> {
-    const plans = await this.scan()
+  async preview(folder?: string): Promise<Plan[]> {
+    const dir = folder && path.resolve(folder)
+    const plans = dir
+      ? await this.organizeFolder(dir, await this.namesToSort(dir))
+      : await this.scan()
     const order = { move: 0, trash: 1, none: 2 }
     return plans.sort(
       (a, b) => order[a.kind] - order[b.kind] || a.file.name.localeCompare(b.file.name)
@@ -568,7 +656,13 @@ export class Tidy {
     if (chosen.length) {
       let learned = this.settings.learned
       for (const p of chosen)
-        if (p.kind === 'move') learned = learn(learned, p.file.name, path.dirname(p.to), this.now())
+        if (p.kind === 'move') {
+          const at = done.find((d) => d.from === p.file.path)?.to
+          const small = p.file.size < 25 * MB && canRead(p.file.ext)
+          const text = at && small ? await readText(at, p.file.ext) : ''
+          const words = [...wordsOf(text, 60).keys()]
+          learned = learn(learned, p.file.name, path.dirname(p.to), this.now(), words)
+        }
       await this.store.saveSettings({ ...this.settings, learned })
     }
     if (automatic) for (const e of done) this.note(describe(e))
@@ -611,10 +705,19 @@ export class Tidy {
   }
 
   /** Undo everything filed together, newest first. Files moved since then are skipped. */
-  async undoBatch(batch: string): Promise<{ undone: number; failed: number }> {
-    const entries = this.store
-      .entries(MAX_LOG)
-      .filter((e) => e.batch === batch && e.kind === 'moved' && !e.undoneAt)
+  undoBatch(batch: string): Promise<{ undone: number; failed: number }> {
+    return this.undoEntries(this.undoable().filter((e) => e.batch === batch))
+  }
+
+  undoAll(): Promise<{ undone: number; failed: number }> {
+    return this.undoEntries(this.undoable())
+  }
+
+  private undoable(): ActivityEntry[] {
+    return this.store.entries(MAX_LOG).filter((e) => e.kind === 'moved' && !e.undoneAt)
+  }
+
+  private async undoEntries(entries: ActivityEntry[]): Promise<{ undone: number; failed: number }> {
     let undone = 0
     let failed = 0
     for (const entry of entries) {
@@ -705,14 +808,17 @@ export class Tidy {
       return { files, duplicateBytes }
     }
     return {
-      watching: this.settings.paused ? [] : this.watchedFolders(),
+      watching: this.sorting() ? this.watchedFolders() : [],
+      autoSort: this.settings.autoSort,
+      sortTo: this.sortTo(),
       paused: this.settings.paused,
       mode: this.settings.mode,
       inbox: this.inboxItems.size,
+      undoable: this.undoable().length,
       today: tally(today),
       week: tally(week),
       problems: [...this.problems].map(([folder, error]) => ({ folder, error })),
-      apps: this.settings.paused ? [] : [...this.appParent.keys()].map((k) => this.appPath(k))
+      apps: this.sorting() ? [...this.appParent.keys()].map((k) => this.appPath(k)) : []
     }
   }
 
@@ -764,9 +870,9 @@ export function describe(e: ActivityEntry): string {
     case 'moved':
       return `${name} → ${path.basename(path.dirname(e.to!))}`
     case 'duplicate':
-      return `${name} was a copy of ${path.basename(e.to!)}, sent to the Recycle Bin`
+      return `${name} was a copy of ${path.basename(e.to!)}, sent to the ${BIN}`
     case 'trashed':
-      return `${name} sent to the Recycle Bin`
+      return `${name} sent to the ${BIN}`
     case 'failed':
       return `${name}: ${e.error}`
     default:

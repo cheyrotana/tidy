@@ -17,9 +17,15 @@ export function nameWords(fileName: string): string[] {
   return [...new Set(words)]
 }
 
-export function learn(list: Learned[], fileName: string, folder: string, now: number): Learned[] {
+export function learn(
+  list: Learned[],
+  fileName: string,
+  folder: string,
+  now: number,
+  text: string[] = []
+): Learned[] {
   const words = nameWords(fileName)
-  if (!words.length) return list
+  if (!words.length && !text.length) return list
   const k = folder.toLowerCase()
   const had = list.find((l) => l.folder.toLowerCase() === k)
   const rest = list.filter((l) => l !== had)
@@ -27,10 +33,11 @@ export function learn(list: Learned[], fileName: string, folder: string, now: nu
     ? {
         folder: had.folder,
         words: [...new Set([...had.words, ...words])].slice(-40),
+        text: [...new Set([...(had.text ?? []), ...text])].slice(-150),
         count: had.count + 1,
         at: now
       }
-    : { folder, words, count: 1, at: now }
+    : { folder, words, text, count: 1, at: now }
   return [entry, ...rest].slice(0, 200)
 }
 

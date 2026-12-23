@@ -1,4 +1,5 @@
 import type { Screen } from '../../shared/ipc'
+import { BIN, isMac } from './lib'
 
 interface Step {
   screen: Screen
@@ -12,19 +13,19 @@ export const STEPS: Step[] = [
     screen: 'home',
     target: 'status',
     title: 'What Tidy is doing',
-    body: 'This line says which folders Tidy watches. New files there are sorted by themselves a few seconds after they arrive. Pause stops everything.'
+    body: 'This line says whether Tidy sorts new files by itself. That is off until you switch it on in Settings.'
   },
   {
     screen: 'home',
     target: 'intray',
-    title: 'Sort what is waiting',
-    body: 'Files that were already in your folders wait here. Tidy shows where each would go, and nothing moves until you say so.'
+    title: 'Sort a folder',
+    body: 'Choose any folder. Tidy works out what each file is about and which folder it belongs in. You choose the drive, and nothing moves until you press Sort.'
   },
   {
     screen: 'home',
     target: 'justfiled',
     title: 'Recently sorted',
-    body: 'Everything Tidy did. Open shows the file, Move… puts it somewhere else (and Tidy learns), Undo puts it back.'
+    body: 'Everything Tidy did. Open shows the file, Move… puts it somewhere else (and Tidy learns), Undo puts it back. Undo everything puts all of them back.'
   },
   {
     screen: 'preview',
@@ -36,13 +37,13 @@ export const STEPS: Step[] = [
     screen: 'home',
     target: 'search',
     title: 'Find any file',
-    body: 'Type a name, or words written inside a file, like “invoice toyota”. Ctrl+Alt+F opens it from anywhere in Windows.'
+    body: `Type a name, or words written inside a file, like “invoice toyota”. ${isMac ? '⌘⌥F' : 'Ctrl+Alt+F'} opens it from anywhere.`
   },
   {
     screen: 'settings',
     target: 'folders-watched',
-    title: 'Which folders to watch',
-    body: 'Downloads to start with. Add Desktop or any other folder, or sort a whole drive.'
+    title: 'Your usual folders',
+    body: 'Searched and cleaned up, and sorted by themselves if you switch that on. Downloads to start with. Add Desktop or any other folder, or sort a whole drive.'
   },
   {
     screen: 'settings',
@@ -54,7 +55,7 @@ export const STEPS: Step[] = [
     screen: 'home',
     target: 'help',
     title: 'That is it',
-    body: 'Press this button to see this guide again. Nothing is ever deleted for good: removed files go to the Recycle Bin.'
+    body: `Press this button to see this guide again. Nothing is ever deleted for good: removed files go to the ${BIN}.`
   }
 ]
 

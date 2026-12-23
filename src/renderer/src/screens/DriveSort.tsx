@@ -12,7 +12,7 @@ import {
   Spinner,
   Sticky
 } from '../components/ui'
-import { errorText } from '../lib'
+import { errorText, useLive } from '../lib'
 
 type Move = Extract<Plan, { kind: 'move' }>
 
@@ -38,7 +38,10 @@ export default function DriveSort({ go }: { go: (s: Screen) => void }): React.JS
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [open, setOpen] = useState<Set<string>>(new Set())
-  const [watch, setWatch] = useState(true)
+  const [status] = useLive(() => window.api.status())
+  const autoSort = !!status?.autoSort
+  const [wantWatch, setWatch] = useState(true)
+  const watch = autoSort && wantWatch
   const [filing, setFiling] = useState(false)
   const [done, setDone] = useState<ActivityEntry[] | null>(null)
   const [showSkipped, setShowSkipped] = useState(false)
@@ -332,10 +335,12 @@ export default function DriveSort({ go }: { go: (s: Screen) => void }): React.JS
 
           <div className="fixed inset-x-0 bottom-0 z-10 border-t border-black/30 bg-desk/95 px-9 py-4 backdrop-blur">
             <div className="mx-auto flex max-w-[1200px] items-center gap-4">
-              <label className="flex items-center gap-2 text-[13px] text-desk-muted">
-                <Checkbox checked={watch} label="Keep watching" onChange={setWatch} />
-                Keep watching {scan.root} and its Downloads for new files
-              </label>
+              {autoSort && (
+                <label className="flex items-center gap-2 text-[13px] text-desk-muted">
+                  <Checkbox checked={watch} label="Keep watching" onChange={setWatch} />
+                  Keep watching {scan.root} and its Downloads for new files
+                </label>
+              )}
               <div className="ml-auto flex gap-2">
                 <Button onClick={() => setScan(null)}>Cancel</Button>
                 <Button

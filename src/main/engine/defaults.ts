@@ -1,5 +1,6 @@
 import { DEFAULT_TYPES } from './content'
 import type { Rule, Settings } from '../../shared/types'
+import { BIN } from './platform'
 import type { KnownFolders } from './template'
 
 /**
@@ -24,7 +25,7 @@ export function defaultRules(): Rule[] {
       when: { categories: ['screenshots'] },
       action: { type: 'move', to: '{pictures}/Screenshots/{yyyy}-{mm}' }
     }),
-    rule('old-installers', 'Installers older than 30 days to the Recycle Bin', false, {
+    rule('old-installers', `Installers older than 30 days to the ${BIN}`, false, {
       when: { categories: ['installers'], olderThanDays: 30 },
       action: { type: 'trash' }
     }),
@@ -64,6 +65,8 @@ export function defaultSettings(known: KnownFolders): Settings {
       { path: known.desktop, enabled: false }
     ],
     rules: defaultRules(),
+    autoSort: false,
+    sortTo: '',
     mode: 'auto',
     settleSeconds: 3,
     duplicates: 'trash',
@@ -89,6 +92,7 @@ export function withDefaults(saved: Partial<Settings> | null, known: KnownFolder
   return {
     ...base,
     ...saved,
+    autoSort: saved.autoSort === true,
     folders: Array.isArray(saved.folders) ? saved.folders : base.folders,
     rules: Array.isArray(saved.rules) ? saved.rules : base.rules,
     topics: Array.isArray(saved.topics) ? saved.topics : base.topics,

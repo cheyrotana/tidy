@@ -21,7 +21,8 @@ import {
   folderOf,
   pathParts,
   splitList,
-  useKnown
+  useKnown,
+  BIN
 } from '../lib'
 
 type Tokens = { token: string; meaning: string }[]
@@ -77,7 +78,7 @@ function summary(r: Rule, folders: Record<string, string> | null): { when: strin
     r.action.type === 'move'
       ? `${r.action.to}${r.action.rename ? `  (renamed “${r.action.rename}”)` : ''}`
       : r.action.type === 'trash'
-        ? 'the Recycle Bin'
+        ? `the ${BIN}`
         : 'stays where it is'
   return { when: bits.length ? bits.join(' · ') : 'Any file', then }
 }
@@ -275,7 +276,7 @@ function Editor({
           }}
         >
           <option value="move">put it in a folder</option>
-          <option value="trash">send it to the Recycle Bin</option>
+          <option value="trash">send it to the {BIN}</option>
           <option value="leave">leave it where it is (and stop checking other cards)</option>
         </Select>
         {move && (
@@ -409,7 +410,7 @@ function Tester({ rules, watched }: { rules: Rule[]; watched: string[] }): React
                   <Hand tone="stamp" className="mr-2">
                     goes to
                   </Hand>{' '}
-                  <b className="font-type">the Recycle Bin</b>
+                  <b className="font-type">the {BIN}</b>
                 </span>
               )}
               {plan.kind === 'none' && (

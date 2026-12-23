@@ -100,6 +100,11 @@ const NEVER = new Set([
 /** Why a folder must be left as it is, or null if Tidy may sort inside it. */
 export function keepTogether(name: string, entries: string[]): DriveSkip['why'] | null {
   const n = name.toLowerCase()
+  // On a Mac an app is a folder: moving a file out of it breaks it.
+  if (
+    /\.(app|bundle|framework|plugin|kext|photoslibrary|musiclibrary|tvlibrary|xcodeproj)$/.test(n)
+  )
+    return 'app'
   if (NEVER.has(n)) return n === 'node_modules' ? 'code' : 'app'
   // App data and caches: programs keep their own files there.
   if (/appdata|(^|[ _-])cache$|^localcache$|^\.?config$/.test(n)) return 'app'

@@ -54,10 +54,11 @@ export async function record(win: BrowserWindow, tidy: Tidy): Promise<void> {
 
   await caption('First start: Tidy moves nothing until you say so.', '1/9')
   await wait(3500)
-  await click(`b.textContent.includes('Start filing')`)
+  await click(`b.textContent.includes('Start using Tidy')`)
   await wait(1500)
   await tidy.saveSettings({
     ...tidy.settings,
+    autoSort: true,
     settleSeconds: 1,
     topics: [
       { name: 'Networking', keywords: ['network', 'osi', 'tcp', 'router'] },

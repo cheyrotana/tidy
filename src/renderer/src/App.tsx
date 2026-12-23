@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { Screen } from '../../shared/ipc'
 import Guide from './components/Guide'
-import { errorText, undoLast } from './lib'
+import { CTRL, errorText, isMac, undoLast } from './lib'
 import Search from './components/Search'
 import { guideSeen } from './guideSteps'
 import { BackIcon, HelpIcon, Logo, SearchIcon, SettingsIcon, UndoIcon } from './components/icons'
@@ -18,6 +18,13 @@ import Welcome from './screens/Welcome'
 export default function App(): React.JSX.Element | null {
   const [setupDone, setSetupDone] = useState<boolean | null>(null)
   const [screen, setScreen] = useState<Screen>('home')
+  const [folder, setFolder] = useState<string | null>(null)
+  const sortFolder = async (): Promise<void> => {
+    const picked = await window.api.pickFolder()
+    if (!picked) return
+    setFolder(picked)
+    setScreen('folder')
+  }
   const [guide, setGuide] = useState(false)
   const [searching, setSearching] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -68,7 +75,9 @@ export default function App(): React.JSX.Element | null {
   return (
     <div className="flex h-full flex-col">
       {/* Right padding leaves room for the window's own minimise / close buttons. */}
-      <header className="drag flex h-16 shrink-0 items-center gap-4 pr-[150px] pl-9">
+      <header
+        className={`drag flex h-16 shrink-0 items-center gap-4 ${isMac ? 'pr-9 pl-[92px]' : 'pr-[150px] pl-9'}`}
+      >
         <button
           type="button"
           onClick={() => setScreen('home')}
@@ -85,14 +94,14 @@ export default function App(): React.JSX.Element | null {
         <div className="ml-auto flex items-center gap-2">
           <button
             type="button"
-            aria-label="Find a file (Ctrl+K)"
+            aria-label={`Find a file (${CTRL}K)`}
             data-guide="search"
             onClick={() => setSearching(true)}
             className="flex h-8 w-[240px] cursor-pointer items-center gap-2 rounded-lg border border-[#bfb194] bg-[#ece3cf] px-3 text-[13px] text-ink-muted shadow-[0_1px_0_rgba(0,0,0,.25)] hover:bg-[#f2eadb]"
           >
             <SearchIcon />
             Find a file…
-            <kbd className="ml-auto font-type text-[11px]">Ctrl+K</kbd>
+            <kbd className="ml-auto font-type text-[11px]">{CTRL}K</kbd>
           </button>
           <Button
             size="sm"
@@ -120,16 +129,30 @@ export default function App(): React.JSX.Element | null {
         >
           <UndoIcon />
           {toast}
-          <span className="text-[12px] text-ink-muted">Ctrl+Z again for the one before</span>
+          <span className="text-[12px] text-ink-muted">{CTRL}Z again for the one before</span>
         </div>
       )}
 
       <main className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
         <div className="mx-auto flex max-w-[1120px] flex-col gap-6 overflow-x-hidden px-9 pt-3 pb-10">
           {screen === 'home' && (
-            <Home go={setScreen} status={status ?? null} search={() => setSearching(true)} />
+            <Home
+              go={setScreen}
+              status={status ?? null}
+              search={() => setSearching(true)}
+              sortFolder={() => void sortFolder()}
+            />
           )}
           {screen === 'preview' && <Review key="preview" kind="preview" go={setScreen} />}
+          {screen === 'folder' && folder && (
+            <Review
+              key={folder}
+              kind="folder"
+              folder={folder}
+              pickAnother={() => void sortFolder()}
+              go={setScreen}
+            />
+          )}
           {screen === 'inbox' && <Review key="inbox" kind="inbox" go={setScreen} />}
           {screen === 'rules' && <Rules />}
           {screen === 'settings' && <SettingsScreen go={setScreen} />}
