@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { SizeItem, SizeLevel, Suggestion } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
-import { knownCaches } from './caches'
+import { knownCaches, type AppData } from './caches'
 import { keepTogether } from './drive'
 import { isPlain } from './effects'
 import { hashFile } from './execute'
@@ -21,14 +21,11 @@ const SETUP_ONLY = /\.(msi|msix|msixbundle|appx|appxbundle|dmg|pkg)$/i
 const SETUP_NAME = /set-?up|install/i
 const LOOSE = /^(downloads?|desktop)$/i
 
-export interface Places {
+export interface Places extends AppData {
   known: KnownFolders
   own: string[]
   /** The user's temp folder, as a real path. */
   temp: string
-  /** Where Windows apps keep their data, or null on a Mac. */
-  local: string | null
-  roaming: string | null
 }
 
 const inside = (outer: string, p: string): boolean => {
@@ -64,7 +61,7 @@ export async function suggest(
   places: Places,
   now = Date.now()
 ): Promise<Suggestion[]> {
-  const { known, own, temp, local, roaming } = places
+  const { known, own, temp, local } = places
   const crashes = local && path.join(local, 'CrashDumps')
   const together = new Map<string, Promise<boolean>>()
   const partOfApp = (dir: string): Promise<boolean> => {
@@ -85,7 +82,7 @@ export async function suggest(
     dir.split(path.sep).some((n) => LOOSE.test(n))
 
   const out: Suggestion[] = []
-  for (const c of await knownCaches(local, roaming)) {
+  for (const c of await knownCaches(places)) {
     if (!(await fs.lstat(c.path).catch(() => null))?.isDirectory()) continue
     if (c.lock && (await fs.lstat(c.lock).catch(() => null))) continue
     const level = await look(c.path)

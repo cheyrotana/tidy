@@ -43,6 +43,8 @@ interface Target {
   plans: Plan[]
 }
 
+const WAITING_INTO = 'waiting-into'
+
 const keyOf = (p: Plan): string => p.file.path
 
 export default function Review({
@@ -58,7 +60,8 @@ export default function Review({
 }): React.JSX.Element {
   const known = useKnown()?.folders ?? null
   const [status] = useLive(() => window.api.status())
-  const sortTo = kind === 'folder' ? status?.sortTo : undefined
+  const [into, setInto] = useState(() => localStorage.getItem(WAITING_INTO) ?? '')
+  const sortTo = kind === 'folder' ? status?.sortTo : into || undefined
   const [plans, setPlans] = useState<Plan[] | null>(null)
   const elsewhere = async (p: Plan): Promise<void> => {
     const folder = await window.api.pickFolder()
@@ -102,21 +105,30 @@ export default function Review({
   const changeTarget = async (picked: string): Promise<void> => {
     setError(null)
     try {
-      await window.api.saveSettings({ ...(await window.api.getSettings()), sortTo: picked })
       setReading(null)
+      setResult(null)
       setPlans(null)
+      if (kind === 'preview') {
+        localStorage.setItem(WAITING_INTO, picked)
+        return setInto(picked)
+      }
+      await window.api.saveSettings({ ...(await window.api.getSettings()), sortTo: picked })
       await load()
     } catch (e) {
       setError(errorText(e))
       setPlans([])
     }
   }
-  const load = useCallback(() => window.api.preview(folder).then(show), [folder, show])
+  const target = kind === 'preview' ? into : ''
+  const load = useCallback(
+    () => window.api.preview(folder, target || undefined).then(show),
+    [folder, target, show]
+  )
 
   useEffect(() => {
     let alive = true
     const run = (): void =>
-      void window.api.preview(folder).then(
+      void window.api.preview(folder, target || undefined).then(
         (next) => alive && show(next),
         (e) => {
           if (!alive) return
@@ -128,7 +140,7 @@ export default function Review({
     return () => {
       alive = false
     }
-  }, [folder, show])
+  }, [folder, target, show])
 
   const actionable = useMemo(() => plans?.filter((p) => p.kind !== 'none') ?? [], [plans])
   const left = useMemo(() => plans?.filter((p) => p.kind === 'none') ?? [], [plans])
@@ -155,9 +167,9 @@ export default function Review({
     return [...map.values()].sort(
       (a, b) =>
         Number(a.trash) - Number(b.trash) ||
-        (kind === 'folder' ? a.key.localeCompare(b.key) : b.plans.length - a.plans.length)
+        (sortTo ? a.key.localeCompare(b.key) : b.plans.length - a.plans.length)
     )
-  }, [actionable, kind])
+  }, [actionable, sortTo])
 
   const toggle = (keys: string[], on: boolean): void =>
     setSelected((s) => {
@@ -244,11 +256,12 @@ export default function Review({
         {kind === 'folder' && <span className="selectable break-all">{folder}</span>}
       </PageHead>
 
-      {sortTo && (
+      {(sortTo || kind === 'preview') && (
         <div className="flex flex-wrap items-center gap-3">
           <span className="text-[14px] font-semibold">Sort into</span>
           <SortTo
-            value={sortTo}
+            value={sortTo ?? ''}
+            rules={kind === 'preview'}
             disabled={busy || plans === null}
             onChange={(p) => void changeTarget(p)}
           />

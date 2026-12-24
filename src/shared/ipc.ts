@@ -31,6 +31,8 @@ export const CHANNELS: Record<Invokable, string> = {
   scanSizes: 'tidy:scan-sizes',
   stopSizes: 'tidy:stop-sizes',
   openSize: 'tidy:open-size',
+  fullAccess: 'tidy:full-access',
+  allowAll: 'tidy:allow-all',
   sizeReport: 'tidy:size-report',
   suggestSizes: 'tidy:suggest-sizes',
   removeSuggested: 'tidy:remove-suggested',

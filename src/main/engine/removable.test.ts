@@ -44,8 +44,32 @@ describe('what may go to the bin', () => {
   })
 
   it.skipIf(win)('keeps Mac system, app and user folders', () => {
-    for (const p of ['/', '/System/x', '/Applications/App.app', '/Users', '/Users/me/Library/Mail'])
+    for (const p of [
+      '/',
+      '/System/x',
+      '/Applications/App.app',
+      '/Users',
+      '/Users/someone',
+      '/Users/someone/Movies/film.mov',
+      '/Users/me/Library/Mail',
+      '/Users/me/Library/Mobile Documents/com~apple~CloudDocs',
+      '/Users/me/.Trash/old.zip',
+      '/Users/me/Pictures/Photos Library.photoslibrary',
+      '/Users/me/Pictures/Photos Library.photoslibrary/originals/a.heic',
+      '/Users/me/Tools/App.app/Contents/x',
+      '/Volumes/USB',
+      '/Volumes/USB/.Spotlight-V100',
+      '/Volumes/Other Mac/Users/me'
+    ])
       expect(kept(p), p).toBe(true)
+    for (const p of [
+      '/Users/me/Movies/film.mov',
+      '/Users/Shared/old game',
+      '/Users/me/Tools/App.app',
+      '/Users/me/Library/Mobile Documents/com~apple~CloudDocs/old.zip',
+      '/Volumes/USB/Games/Old game'
+    ])
+      expect(kept(p), p).toBe(false)
   })
 
   it('keeps the main folders and Tidy itself, but not what the user put in them', () => {

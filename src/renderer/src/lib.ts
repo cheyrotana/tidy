@@ -69,6 +69,12 @@ export function pathParts(p: string, known: Known | null): string[] {
   return best ? [best.label, ...parts.slice(best.depth)] : parts
 }
 
+/** "Drive C", "USB", or the Mac's own disk. */
+export const driveLabel = (p: string): string => {
+  const letter = /^([a-z]):\\?$/i.exec(p)?.[1]
+  return letter ? `Drive ${letter.toUpperCase()}` : baseName(p) || 'Macintosh HD'
+}
+
 export const folderOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
 export const baseName = (p: string): string => p.split(sepRe).pop() ?? p
 

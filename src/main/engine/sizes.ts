@@ -1,6 +1,7 @@
 import { promises as fs, type Dirent } from 'original-fs'
 import path from 'node:path'
 import type { SizeItem, SizeLevel, SizeProgress, SizeReport } from '../../shared/types'
+import { elsewhere } from './platform'
 
 const KEEP = 60
 const BIGGEST = 100
@@ -109,7 +110,8 @@ export async function measure(
   root: string,
   onProgress: (p: SizeProgress) => void = () => {},
   signal?: AbortSignal,
-  tally?: Tally
+  tally?: Tally,
+  locked: (folder: string) => boolean = () => false
 ): Promise<Node> {
   let running = 0
   // Last in, first out: finishes folders it has started, which keeps memory low on big drives.
@@ -174,7 +176,12 @@ export async function measure(
         told = Date.now()
         onProgress({ root, files, bytes, folder: dir })
       }
-      return entries.filter((e) => e.isDirectory())
+      return entries.filter((e) => {
+        if (!e.isDirectory() || elsewhere(path.join(dir, e.name))) return false
+        if (!locked(path.join(dir, e.name))) return true
+        node.blocked++
+        return false
+      })
     })
     for (const child of await Promise.all(dirs.map((e) => walk(path.join(dir, e.name), e.name)))) {
       found.push(child)
@@ -205,13 +212,20 @@ export class Sizes {
   private measured = new Map<string, Node>()
   private tallies = new Map<string, Tally>()
   private job: AbortController | null = null
+  private locked: (folder: string) => boolean = () => false
 
-  async scan(root: string, onProgress?: (p: SizeProgress) => void): Promise<SizeLevel> {
+  /** `locked` folders are counted as such, and never opened. */
+  async scan(
+    root: string,
+    onProgress?: (p: SizeProgress) => void,
+    locked: (folder: string) => boolean = () => false
+  ): Promise<SizeLevel> {
+    this.locked = locked
     this.job?.abort()
     const job = (this.job = new AbortController())
     try {
       const tally = new Tally()
-      this.measured.set(root, await measure(root, onProgress, job.signal, tally))
+      this.measured.set(root, await measure(root, onProgress, job.signal, tally, locked))
       this.tallies.set(root, tally)
     } finally {
       if (this.job === job) this.job = null
@@ -237,7 +251,7 @@ export class Sizes {
     const gone = new Tally()
     const name = path.basename(target)
     const fresh = s.isDirectory()
-      ? await measure(target, undefined, undefined, gone)
+      ? await measure(target, undefined, undefined, gone, this.locked)
       : { name, size: onDisk(s), length: s.size, mtimeMs: s.mtimeMs }
     if (!isNode(fresh)) gone.add(path.dirname(target), fresh)
     const forget = (): void => {
@@ -267,6 +281,10 @@ export class Sizes {
     return { size: fresh.size, forget }
   }
 
+  private again(folder: string): Promise<Node> {
+    return measure(folder, undefined, undefined, undefined, this.locked)
+  }
+
   stop(): void {
     this.job?.abort()
   }
@@ -281,9 +299,9 @@ export class Sizes {
       let at = root
       for (const part of rel.split(path.sep).filter(Boolean)) {
         at = path.join(at, part)
-        node = node.items?.filter(isNode).find((n) => same(n.name, part)) ?? (await measure(at))
+        node = node.items?.filter(isNode).find((n) => same(n.name, part)) ?? (await this.again(at))
       }
-      if (!node.items) node = await measure(at)
+      if (!node.items) node = await this.again(at)
       return {
         root,
         path: at,

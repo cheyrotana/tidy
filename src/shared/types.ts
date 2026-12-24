@@ -307,7 +307,7 @@ export interface TidyApi {
   undoAll(): Promise<Undone>
   /** Move a file Tidy filed into another folder, and remember files like it go there. */
   refile(entryId: string, folder: string): Promise<ActivityEntry>
-  preview(folder?: string): Promise<Plan[]>
+  preview(folder?: string, into?: string): Promise<Plan[]>
   /** Carry out these plans (as returned by preview or inbox). */
   apply(plans: Plan[]): Promise<ActivityEntry[]>
   /** The folders Tidy has filed into, most used first. */
@@ -328,6 +328,10 @@ export interface TidyApi {
   pickFolder(): Promise<string | null>
   drives(): Promise<string[]>
   driveSpace(): Promise<DriveSpace[]>
+  /** False on a Mac where Tidy may not open every folder. */
+  fullAccess(): Promise<boolean>
+  /** Opens the Mac setting that lets Tidy read every folder. */
+  allowAll(): Promise<void>
   /** Add up everything on a drive. Only looks, never changes a file. */
   scanSizes(root: string): Promise<SizeLevel>
   stopSizes(): Promise<void>

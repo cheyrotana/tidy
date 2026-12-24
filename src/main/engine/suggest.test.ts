@@ -69,7 +69,8 @@ beforeEach(() => {
     own: [path.join(D, 'TidyApp')],
     temp: path.join(D, 'T'),
     local: path.join(D, 'Local'),
-    roaming: path.join(D, 'Roaming')
+    roaming: path.join(D, 'Roaming'),
+    macHome: null
   }
 })
 afterEach(() => rmSync(D, { recursive: true, force: true }))

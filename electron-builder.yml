@@ -29,6 +29,12 @@ mac:
   entitlementsInherit: build/entitlements.mac.plist
   notarize: false
   category: public.app-category.productivity
+  extendInfo:
+    NSDesktopFolderUsageDescription: Tidy sorts the files you choose on your Desktop.
+    NSDocumentsFolderUsageDescription: Tidy puts sorted files into your Documents.
+    NSDownloadsFolderUsageDescription: Tidy sorts the files you choose in your Downloads.
+    NSRemovableVolumesUsageDescription: Tidy sorts and measures the drives you choose.
+    NSNetworkVolumesUsageDescription: Tidy sorts and measures the drives you choose.
   identity: '-'
   hardenedRuntime: false
   target:

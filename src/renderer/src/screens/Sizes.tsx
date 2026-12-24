@@ -16,6 +16,7 @@ import {
   RefreshIcon,
   RulesIcon,
   SearchIcon,
+  SettingsIcon,
   XIcon
 } from '../components/icons'
 import Scene from '../components/Scene'
@@ -23,7 +24,7 @@ import { Affects, Biggest, Suggestions, Types } from '../components/SizeLists'
 import SizeTree from '../components/SizeTree'
 import { Button, Notice, Options, Panel, Spinner } from '../components/ui'
 import { folderColor } from '../fileColors'
-import { baseName, BIN, errorText, files, folderOf, formatBytes } from '../lib'
+import { BIN, driveLabel, errorText, files, folderOf, formatBytes } from '../lib'
 import { refreshLevels, scanSizes, useSizeScan } from '../sizeScan'
 import { colorOf, effectOf, itemsCsv, openRows, tickedAtFirst, typesCsv } from '../sizes'
 import { treemap } from '../treemap'
@@ -32,11 +33,6 @@ const MAP_W = 880
 const MAP_H = 190
 const BLOCKS = 16
 const REST = '#4f665c'
-
-const driveLabel = (p: string): string => {
-  const letter = /^([a-z]):\\?$/i.exec(p)?.[1]
-  return letter ? `Drive ${letter.toUpperCase()}` : baseName(p)
-}
 
 function Drive({
   drive,
@@ -256,6 +252,13 @@ export default function Sizes({
   const [awaited, setAwaited] = useState<string | null>(null)
   const [level, setLevel] = useState<SizeLevel | null>(null)
   const [failed, setError] = useState<string | null>(null)
+  const [allowed, setAllowed] = useState(true)
+  useEffect(() => {
+    const look = (): void => void window.api.fullAccess().then(setAllowed)
+    look()
+    window.addEventListener('focus', look)
+    return () => window.removeEventListener('focus', look)
+  }, [])
   const error = failed ?? scanError
   const [view, setView] = useState<'folders' | 'files' | 'types'>('folders')
   const [report, setReport] = useState<SizeReport | null>(null)
@@ -443,6 +446,21 @@ export default function Sizes({
     (p) => drives && !drives.some((d) => d.path === p)
   )
 
+  const access = !allowed && (
+    <Notice
+      action={
+        <Button
+          size="sm"
+          icon={<SettingsIcon />}
+          label="Open Full Disk Access"
+          onClick={() => void window.api.allowAll()}
+        />
+      }
+    >
+      Not counted without Full Disk Access: Desktop, Documents, Downloads and app data
+    </Notice>
+  )
+
   if (!level)
     return (
       <>
@@ -469,6 +487,7 @@ export default function Sizes({
           )}
         </div>
         {error && <Notice tone="bad">{error}</Notice>}
+        {access}
         {!drives && !error && <Scene kind="search" title="Looking for drives" />}
         {drives?.length === 0 && <Scene kind="empty" title="No drives" />}
         <div className="flex flex-col gap-3 pb-8">
@@ -547,6 +566,7 @@ export default function Sizes({
         />
       </div>
       {error && <Notice tone="bad">{error}</Notice>}
+      {level.blocked > 0 && access}
       {level.size === 0 ? (
         <Scene kind="empty" title="Nothing here" />
       ) : (

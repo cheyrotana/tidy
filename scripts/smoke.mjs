@@ -117,6 +117,27 @@ try {
   )
   console.log('ok  a new file is sorted automatically')
 
+  const disk = process.platform === 'darwin' ? '/' : 'C:\\'
+  const scan = await run(`const root = ${JSON.stringify(disk)}
+    const drive = (await api.driveSpace()).find((d) => d.path === root)
+    if (!drive?.total) return 'the disk of this computer is not listed'
+    const seen = { files: 0, bytes: 0, wrong: '' }
+    const off = api.onSizeProgress((p) => {
+      Object.assign(seen, { files: p.files, bytes: p.bytes })
+      if (/^\\/(Volumes|System\\/Volumes|dev)(\\/|$)/.test(p.folder)) seen.wrong = p.folder
+      if (p.files > 20000) api.stopSizes()
+    })
+    const end = await api.scanSizes(root).then((l) => l.size, (e) => e.message)
+    off()
+    if (seen.wrong) return 'counted ' + seen.wrong
+    if (seen.files <= 20000 || !seen.bytes) return 'stopped early: ' + JSON.stringify({ seen, end })
+    return ''`)
+  if (scan) throw new Error(scan)
+  console.log(
+    'ok  the whole disk can be scanned, full access:',
+    await run('return await api.fullAccess()')
+  )
+
   if (shot) {
     const { data } = await send('Page.captureScreenshot', { format: 'png' })
     writeFileSync(shot, Buffer.from(data, 'base64'))

@@ -2,6 +2,7 @@ import { promises as fs } from 'original-fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { keepTogether } from './drive'
+import { isDrive } from './platform'
 import type { Records } from './records'
 import type { KnownFolders } from './template'
 import { isRepo, savedElsewhere } from './unsaved'
@@ -28,7 +29,7 @@ const inside = (outer: string, p: string): boolean => {
 // The user folder looks like a project once an editor keeps its settings there (.vscode, .idea),
 // and the temp folder is inside AppData: neither says anything about the files in it.
 export const isPlain = (dir: string, known: KnownFolders): boolean =>
-  path.dirname(dir) === dir ||
+  isDrive(dir) ||
   /[\\/]appdata[\\/]local[\\/]temp$/i.test(dir) ||
   [homedir(), ...Object.values(known)].some((k) => inside(dir, k))
 

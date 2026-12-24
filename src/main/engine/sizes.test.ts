@@ -3,6 +3,7 @@ import os from 'node:os'
 import plain from 'original-fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { elsewhere } from './platform'
 import { onDisk, Sizes } from './sizes'
 
 const KB = 1024
@@ -25,6 +26,22 @@ beforeAll(() => {
 afterAll(() => rmSync(D, { recursive: true, force: true }))
 
 describe('sizes', () => {
+  it('counts a locked folder as locked, without opening it', async () => {
+    const all = await new Sizes().scan(D)
+    const top = await new Sizes().scan(D, undefined, (p) => path.basename(p) === 'Games')
+    expect(top.items.map((i) => i.name)).not.toContain('Games')
+    expect(top.blocked).toBe(all.blocked + 1)
+    expect(top.size).toBeLessThan(all.size)
+  })
+
+  it('counts a Mac disk once, and leaves other drives out of it', () => {
+    for (const p of ['/Volumes', '/System/Volumes', '/dev'])
+      expect(elsewhere(p, true), p).toBe(true)
+    for (const p of ['/Users', '/System/Library', '/Volumes/USB', '/Users/me/dev'])
+      expect(elsewhere(p, true), p).toBe(false)
+    expect(elsewhere('/Volumes', false)).toBe(false)
+  })
+
   it('counts an app package as one file, and does not keep it locked', async () => {
     const dir = path.join(D, '..', path.basename(D) + '-app')
     const at = path.join(dir, 'app.asar')

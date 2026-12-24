@@ -21,6 +21,7 @@ import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
 import type { DriveProgress, Plan, Rule, Settings, Suggestion } from '../shared/types'
 import { setReader } from './engine/content'
+import { asksFirst, fullAccess } from './engine/access'
 import { countKinds } from './engine/kinds'
 import { effectsOf } from './engine/effects'
 import { BIN, isMac } from './engine/platform'
@@ -151,13 +152,24 @@ async function offerNativeVersion(): Promise<void> {
   if (response === 0) await shell.openExternal('https://github.com/cheyrotana/tidy/releases/latest')
 }
 
+const everyFolder = async (): Promise<boolean> => !!sandbox || fullAccess(app.getPath('home'))
+
+async function macVolumes(): Promise<string[]> {
+  const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
+  // The Mac's own disk is only a link in here.
+  const real = names.filter((d) => d.isDirectory() && !/^(\.|com\.apple\.)/.test(d.name))
+  return real.map((d) => join('/Volumes', d.name))
+}
+
+/** Places to sort into. A Mac's own disk cannot be one, so there it is Documents. */
 async function drives(): Promise<string[]> {
+  if (!sandbox && isMac) return [knownFolders().documents, ...(await macVolumes())]
+  return disks()
+}
+
+async function disks(): Promise<string[]> {
   if (sandbox) return ['Drive D', 'Drive E'].map((d) => join(sandbox!, d))
-  if (process.platform !== 'win32') {
-    const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
-    const volumes = names.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-    return [knownFolders().documents, ...volumes.map((d) => join('/Volumes', d.name))]
-  }
+  if (process.platform !== 'win32') return ['/', ...(await macVolumes())]
   const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => `${l}:\\`)
   const there = await Promise.all(
     letters.map((d) =>
@@ -228,12 +240,13 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   handle(CHANNELS.undoAll, () => tidy.undoAll(moved))
   handle(CHANNELS.refile, (id: string, folder: string) => tidy.refile(id, folder))
   let previews = 0
-  handle(CHANNELS.preview, (folder?: string) => {
-    if (folder) demoOnly(folder)
+  handle(CHANNELS.preview, (folder?: string, into?: string) => {
+    for (const p of [folder, into]) if (p) demoOnly(p)
     const mine = ++previews
-    return tidy.preview(folder, (p) => {
+    const progress = (p: DriveProgress): void => {
       if (mine === previews) window?.webContents.send(EVENTS.previewProgress, p)
-    })
+    }
+    return tidy.preview(folder, progress, into)
   })
   handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans, false, moved))
   handle(CHANNELS.inbox, () => tidy.inbox())
@@ -272,7 +285,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   handle(CHANNELS.drives, drives)
   handle(CHANNELS.driveSpace, async () => {
     const known = await Promise.all(
-      (await drives()).map(async (path) => {
+      (await disks()).map(async (path) => {
         const s = await statfs(path).catch(() => null)
         return s && { path, total: s.blocks * s.bsize, free: s.bfree * s.bsize }
       })
@@ -283,10 +296,15 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   const picked = new Set<string>()
   handle(CHANNELS.scanSizes, async (root: string) => {
     demoOnly(root)
-    if (!picked.has(root) && !(await drives()).includes(root))
+    if (!picked.has(root) && !(await disks()).includes(root))
       throw new Error('That drive is no longer there.')
     void recentRecords()
-    return sizes.scan(root, (p) => window?.webContents.send(EVENTS.sizeProgress, p))
+    const all = await everyFolder()
+    return sizes.scan(
+      root,
+      (p) => window?.webContents.send(EVENTS.sizeProgress, p),
+      all ? undefined : asksFirst
+    )
   })
   handle(CHANNELS.stopSizes, () => sizes.stop())
   handle(CHANNELS.openSize, (folder: string, root: string) => sizes.open(folder, root))
@@ -325,7 +343,8 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
       local: sandbox
         ? join(sandbox, 'Drive D', 'AppLocal')
         : (windows && process.env['LOCALAPPDATA']) || null,
-      roaming: !sandbox && windows ? app.getPath('appData') : null
+      roaming: !sandbox && windows ? app.getPath('appData') : null,
+      macHome: !sandbox && isMac ? app.getPath('home') : null
     }
   }
   const offered = new Map<string, Suggestion[]>()
@@ -389,7 +408,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     }
     const r = await dialog.showOpenDialog(window!, {
       title: 'Choose a folder',
-      properties: ['openDirectory']
+      properties: ['openDirectory', 'createDirectory']
     })
     if (r.canceled) return null
     picked.add(r.filePaths[0])
@@ -401,6 +420,10 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     if (statSync(p).isDirectory()) return void shell.openPath(p)
     shell.showItemInFolder(p)
   })
+  handle(CHANNELS.fullAccess, () => everyFolder())
+  handle(CHANNELS.allowAll, () =>
+    shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles')
+  )
   handle(CHANNELS.knownFolders, () => ({ folders: knownFolders(), tokens: TEMPLATE_TOKENS }))
   handle(CHANNELS.version, () => ({ current: app.getVersion(), next: nextUpdate() }))
   handle(CHANNELS.applyUpdate, applyUpdate)
@@ -429,6 +452,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
           ? 'D:\\'
           : undefined,
       drives,
+      fullAccess: everyFolder,
       dataDir: sandbox ? join(sandbox, 'data') : app.getPath('userData'),
       trash: sandbox ? (p) => sandboxTrash(sandbox!, p) : (p) => shell.trashItem(p),
       notify: (title, body) => {

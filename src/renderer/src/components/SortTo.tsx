@@ -1,20 +1,26 @@
 import { useEffect, useState } from 'react'
-import { baseName, samePath } from '../lib'
+import { baseName, driveLabel, isMac, samePath } from '../lib'
 import { DriveGlyph, FolderGlyph } from './FileTile'
-import { PlusIcon } from './icons'
+import { PlusIcon, RulesIcon } from './icons'
 import { Button, Options } from './ui'
 
-const driveName = (p: string): string => {
-  const letter = /^([a-z]):\\?$/i.exec(p)?.[1]
-  return letter ? `Drive ${letter.toUpperCase()}` : baseName(p)
-}
+// On a Mac the first place is a folder: Documents.
+const placeIcon = (p: string): React.JSX.Element =>
+  isMac && !p.startsWith('/Volumes/') ? (
+    <FolderGlyph size={20} name={baseName(p)} />
+  ) : (
+    <DriveGlyph />
+  )
 
 export default function SortTo({
   value,
+  rules,
   disabled,
   onChange
 }: {
+  /** Empty for "by your rules". */
   value: string
+  rules?: boolean
   disabled?: boolean
   onChange: (path: string) => void
 }): React.JSX.Element {
@@ -33,13 +39,14 @@ export default function SortTo({
         value={drive ?? value}
         onChange={choose}
         options={[
-          ...drives.map((d) => ({ id: d, label: driveName(d), icon: <DriveGlyph /> })),
-          ...(drive
+          ...(rules ? [{ id: '', label: 'By your rules', icon: <RulesIcon /> }] : []),
+          ...drives.map((d) => ({ id: d, label: driveLabel(d), icon: placeIcon(d) })),
+          ...(drive || !value
             ? []
             : [
                 {
                   id: value,
-                  label: driveName(value),
+                  label: driveLabel(value),
                   icon: <FolderGlyph size={20} name={baseName(value)} />
                 }
               ])

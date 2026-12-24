@@ -7,6 +7,7 @@ import { Tidy } from './tidy'
 
 let root: string
 let tidy: Tidy
+let everywhere = true
 const at = (...p: string[]): string => path.join(root, ...p)
 const make = (rel: string): void => {
   mkdirSync(path.dirname(at(rel)), { recursive: true })
@@ -20,6 +21,7 @@ beforeEach(async () => {
     return at('home', n)
   }
   for (const d of ['D', 'E', 'messy']) mkdirSync(at(d))
+  everywhere = true
   tidy = new Tidy({
     known: {
       home: at('home'),
@@ -33,6 +35,7 @@ beforeEach(async () => {
     dataDir: at('data'),
     sortTo: at('D'),
     drives: async () => [at('D'), at('E')],
+    fullAccess: async () => everywhere,
     trash: async () => {},
     notify: () => {},
     changed: () => {},
@@ -57,6 +60,18 @@ describe('sorting into folders that already exist', () => {
   it('uses a matching folder on another drive', async () => {
     make('E/School/Year 4/Machine-Learning/old.pdf')
     expect(await goes('ML_Report.pdf')).toBe('E/School/Year 4/Machine-Learning')
+  })
+
+  it('looks nowhere but the place it sorts into when a Mac would ask about each folder', async () => {
+    everywhere = false
+    make('E/Machine Learning/old.pdf')
+    make('D/School/Networking/old.pdf')
+    expect(await goes('ML_Report.pdf')).toMatch(/^D\//)
+    expect(await goes('Networking Lab 4.txt')).toMatch(/^D\/School\/Networking/)
+    expect(tidy.searchRoots(false)).toEqual([at('home', 'Downloads')])
+    await tidy.apply(await tidy.preview(at('messy')))
+    expect(tidy.searchRoots(false)).toEqual([at('home', 'Downloads'), at('D')])
+    expect(tidy.searchRoots()).toContain(at('home', 'Desktop'))
   })
 
   it('uses the folder for the type inside it, or makes one beside the others', async () => {

@@ -494,6 +494,24 @@ describe('sorting only when asked', () => {
     await tidy.stop()
   })
 
+  it('sorts what is waiting into any place, and leaves what was put back', async () => {
+    const tidy = makeTidy()
+    await tidy.saveSettings({
+      ...tidy.settings,
+      folders: [{ path: known.downloads, enabled: true }]
+    })
+    put(known.downloads, 'Quantum Algorithms Report.pdf')
+    const back = put(known.downloads, 'Quantum Computing Lab 2.pdf')
+    await tidy.store.keep(back)
+    const into = path.join(root, 'anywhere')
+    const plans = await tidy.preview(undefined, undefined, into)
+    expect(plans.map((p) => p.kind === 'move' && path.relative(into, p.to))).toEqual([
+      path.join('Quantum Computing', 'Reports', 'Quantum Algorithms Report.pdf')
+    ])
+    await expect(tidy.preview(undefined, undefined, known.home)).rejects.toThrow('user folder')
+    await tidy.stop()
+  })
+
   it('accepts a whole drive as the place to sort into', async () => {
     const tidy = makeTidy()
     const drive = process.platform === 'darwin' ? '/Volumes/USB' : path.parse(root).root
