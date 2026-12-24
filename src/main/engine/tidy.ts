@@ -43,24 +43,17 @@ import {
 } from './space'
 import { setOcr } from './ocr'
 import { existingFolders, type Existing } from './existing'
-import { learn, recall } from './learn'
+import { learn, planBeside, planWith, recall } from './learn'
 import { smartName } from './naming'
-import {
-  allTypes,
-  fitsBeside,
-  organize,
-  plainFolder,
-  plainWords,
-  STANDALONE,
-  sureBeside,
-  type Doc
-} from './organize'
+import { allTypes, organize, plainFolder, plainWords, STANDALONE, type Doc } from './organize'
 import { takenAt } from './dates'
 import { BIN, isDrive, isMac, onlineOnly } from './platform'
-import { trainer, wordsOf, type Example } from './similar'
+import { trainer, wordsOf } from './similar'
 import { SearchIndex } from './search'
+import { Shelved } from './shelved'
 import { Store } from './store'
 import { destinationFolder, type KnownFolders } from './template'
+import { key, unsafeFolder } from './unsafe'
 import { FolderWatcher } from './watcher'
 
 const DAY = 24 * 60 * 60 * 1000
@@ -85,45 +78,6 @@ export interface TidyDeps {
 }
 
 const TAKEN = new Set<Category>(['images', 'screenshots', 'videos'])
-
-const key = (p: string): string => path.resolve(p).toLowerCase()
-
-/** Folders Tidy refuses to watch: sorting them would do real damage. */
-export function unsafeFolder(folder: string, known: KnownFolders): string | null {
-  const p = path.resolve(folder)
-  if (path.dirname(p) === p) {
-    // Other drives are fine (programs and code on them are left alone); the Windows drive is not.
-    return key(p) === key(path.parse(known.home).root)
-      ? 'Tidy will not sort the whole system drive. Pick a folder on it, or another drive.'
-      : null
-  }
-  if (key(p) === key(known.home))
-    return 'Tidy will not sort your whole user folder. Pick Downloads or Desktop instead.'
-  const lower = p.toLowerCase()
-  if (/^[a-z]:\\(windows|program files|program files \(x86\)|programdata)(\\|$)/.test(lower)) {
-    return 'Tidy will not sort system folders.'
-  }
-  // App data is off limits, except the temp folder (nothing there depends on its layout).
-  const appData =
-    /[\\/]appdata([\\/]|$)/.test(lower) && !/[\\/]appdata[\\/]local[\\/]temp([\\/]|$)/.test(lower)
-  // iCloud Drive and other cloud folders live inside a Mac's Library, but hold the user's own files.
-  // A home folder can also be on another disk.
-  const home = key(known.home) + '/library'
-  const inLibrary =
-    /^\/users\/[^/]+\/library(\/.*)?$/.exec(lower) ??
-    (path.sep === '/' && (lower + '/').startsWith(home + '/')
-      ? [lower, lower.slice(home.length)]
-      : null)
-  const macLibrary =
-    !!inLibrary && !/^\/(mobile documents|cloudstorage)\/./.test(inLibrary[1] ?? '')
-  const macSystem =
-    /^\/(usr|bin|sbin|etc|opt|dev|private|system|library|applications|var)(\/|$)/.test(lower) ||
-    /^\/(users|volumes)$/.test(lower)
-  if (appData || macLibrary || macSystem) {
-    return 'Tidy will not sort app or system folders.'
-  }
-  return null
-}
 
 function isDir(p: string): boolean {
   try {
@@ -192,7 +146,7 @@ export class Tidy {
   private appParent = new Map<string, string>()
   private ready: boolean
   private stopped = false
-  private shelf: { at: number; built: number; examples: Example[] } | null = null
+  private readonly shelved: Shelved
   readonly search: SearchIndex
 
   constructor(
@@ -203,6 +157,7 @@ export class Tidy {
     this.ready = !this.store.firstRun
     for (const item of this.store.waiting) this.inboxItems.set(key(item.plan.file.path), item)
     this.search = new SearchIndex(deps.dataDir)
+    this.shelved = new Shelved(this.search, deps.known, now)
     this.executor = new Executor(
       { trash: deps.trash, now, id: randomUUID },
       () => this.store.settings
@@ -647,15 +602,8 @@ export class Tidy {
     const { contentSort, topics, types, contentFolder } = this.settings
     const kept = this.store.isKept(file)
     const known = recall(this.settings.learned, file.name)
-    if (known && !kept && key(known.folder) !== key(file.folder)) {
-      return {
-        kind: 'move',
-        file,
-        to: path.join(known.folder, file.name),
-        ruleId: BUILT_IN.learned,
-        ruleName: `Like files you put in ${path.basename(known.folder)}`
-      }
-    }
+    if (known && !kept && key(known.folder) !== key(file.folder))
+      return planWith(file, known.folder, 'Like files you put in')
     // A folder on a sorted drive: new files go into that drive's own folders, or stay.
     const drive = this.settings.folders.find(
       (f) => f.drive && key(f.path) === key(file.folder)
@@ -676,21 +624,14 @@ export class Tidy {
     const guess = classify(file.name, text, topics, types)
     const alone = !!guess.type && STANDALONE.has(guess.type.toLowerCase())
     if (!guess.topic && !alone && text.length >= 150) {
-      const shelved = this.shelved()
+      const shelved = this.shelved.examples()
       const kin = trainer(
         shelved,
         shelved.map((s) => s.words)
       )(wordsOf(text))
-      if (kin && fitsBeside(kin) && key(kin.label) !== key(file.folder))
-        return {
-          kind: 'move',
-          file,
-          to: path.join(kin.label, file.name),
-          subject: path.basename(kin.label),
-          unsure: !sureBeside(kin),
-          ruleId: BUILT_IN.learned,
-          ruleName: `Reads like the files in ${path.basename(kin.label)}`
-        }
+      const plan = kin && planBeside(file, kin)
+      if (plan && key(kin.label) !== key(file.folder))
+        return { ...plan, subject: path.basename(kin.label) }
     }
     if (!guess.topic && !guess.type) return null
     const existing = await this.existing(HOUR)
@@ -728,32 +669,6 @@ export class Tidy {
   private async decide(file: FileInfo, origin: InboxItem['origin']): Promise<Plan> {
     const byContent = origin === 'age' ? null : await this.contentPlan(file)
     return this.renamed(byContent ?? this.plan(file, origin === 'age'))
-  }
-
-  private shelved(): Example[] {
-    const built = this.search.builtAt
-    if (this.shelf?.built === built && this.now() - this.shelf.at < REFRESH)
-      return this.shelf.examples
-    const general = new Set(Object.values(this.deps.known).map(key))
-    const homes = new Map<string, string | null>()
-    const homeOf = (folder: string): string | null => {
-      const k = key(folder)
-      const had = homes.get(k)
-      if (had !== undefined) return had
-      const name = path.basename(folder)
-      const none = general.has(k) || isDrive(folder) || isDump(name)
-      const home = none
-        ? null
-        : plainFolder(name)
-          ? homeOf(path.dirname(folder))
-          : unsafeFolder(folder, this.deps.known)
-            ? null
-            : folder
-      homes.set(k, home)
-      return home
-    }
-    this.shelf = { at: this.now(), built, examples: this.search.examples(homeOf) }
-    return this.shelf.examples
   }
 
   private async infoFor(
@@ -842,13 +757,7 @@ export class Tidy {
       }
       const known = recall(this.settings.learned, file.name)
       if (known && key(known.folder) !== key(dir)) {
-        plans.push({
-          kind: 'move',
-          file,
-          to: path.join(known.folder, file.name),
-          ruleId: BUILT_IN.learned,
-          ruleName: `Like files you put in ${path.basename(known.folder)}`
-        })
+        plans.push(planWith(file, known.folder, 'Like files you put in'))
         return
       }
       const small = file.size < 25 * MB
@@ -877,7 +786,7 @@ export class Tidy {
       .filter((l) => key(l.folder) !== key(dir))
       .map((l) => ({ folder: l.folder, words: l.text ?? [] }))
     const existing = await looking
-    const shelved = this.shelved().filter((s) => key(s.label) !== key(dir))
+    const shelved = this.shelved.examples().filter((s) => key(s.label) !== key(dir))
     for (const plan of organize(docs, into, topics, types, taught, existing, shelved).values())
       plans.push(plan)
     return this.settings.betterNames ? this.named(plans, docs) : plans

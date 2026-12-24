@@ -13,7 +13,8 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { Executor, freeName } from './execute'
 import { notReady } from './watcher'
-import { Tidy, unsafeFolder } from './tidy'
+import { Tidy } from './tidy'
+import { unsafeFolder } from './unsafe'
 import type { KnownFolders } from './template'
 
 let root: string

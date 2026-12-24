@@ -1,4 +1,7 @@
-import type { Learned } from '../../shared/types'
+import path from 'node:path'
+import { BUILT_IN } from '../../shared/planIds'
+import type { FileInfo, Learned, Plan } from '../../shared/types'
+import type { Guess } from './similar'
 import { isUnspaced, spaced } from './words'
 
 const STOP = new Set(
@@ -58,3 +61,23 @@ export function recall(list: Learned[], fileName: string): Learned | null {
   }
   return best?.l ?? null
 }
+
+type Move = Extract<Plan, { kind: 'move' }>
+
+export const planWith = (file: FileInfo, folder: string, why: string): Move => ({
+  kind: 'move',
+  file,
+  to: path.join(folder, file.name),
+  ruleId: BUILT_IN.learned,
+  ruleName: `${why} ${path.basename(folder)}`
+})
+
+const BESIDE = { score: 0.2, margin: 0.06, sure: 0.3 }
+
+export const planBeside = (file: FileInfo, guess: Guess): Move | null =>
+  guess.score >= BESIDE.score && guess.margin >= BESIDE.margin
+    ? {
+        ...planWith(file, guess.label, 'Reads like the files in'),
+        unsure: guess.score < BESIDE.sure
+      }
+    : null

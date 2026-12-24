@@ -4,7 +4,8 @@ import { BUILT_IN } from '../../shared/planIds'
 import { categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
 import { sameName, type Existing } from './existing'
-import { trainer, wordsOf, type Example, type Guess, type Words } from './similar'
+import { planBeside, planWith } from './learn'
+import { trainer, wordsOf, type Example, type Words } from './similar'
 import { cleanName, safeSegment } from './template'
 
 const list = (name: string, words: string): WordList => ({ name, keywords: words.split(', ') })
@@ -250,10 +251,6 @@ const KHMER = /[\u1780-\u17ff]/
 const ENOUGH = 150
 const READS_LIKE = { score: 0.12, margin: 0.04 }
 const TAUGHT = 0.25
-const BESIDE = { score: 0.2, margin: 0.06, sure: 0.3 }
-export const fitsBeside = (g: Guess): boolean =>
-  g.score >= BESIDE.score && g.margin >= BESIDE.margin
-export const sureBeside = (g: Guess): boolean => g.score >= BESIDE.sure
 
 export const allTypes = (mine: WordList[]): WordList[] => merged(mine, TYPES)
 export const plainWords = (types: WordList[]): Set<string> =>
@@ -551,13 +548,7 @@ export function organize(
     }
     const lesson = p.words && lessons.length ? taughtBy(p.words) : null
     if (lesson && lesson.score >= TAUGHT) {
-      plans.set(file.path, {
-        kind: 'move',
-        file,
-        to: path.join(lesson.label, file.name),
-        ruleId: BUILT_IN.learned,
-        ruleName: `Reads like files you put in ${path.basename(lesson.label)}`
-      })
+      plans.set(file.path, planWith(file, lesson.label, 'Reads like files you put in'))
       continue
     }
     const alone = !!p.type && STANDALONE.has(p.type.toLowerCase())
@@ -565,15 +556,9 @@ export function organize(
       shelved.length && !p.subject && p.words && !alone && !PICTURES.has(p.kind)
         ? beside(p.words)
         : null
-    if (kin && fitsBeside(kin)) {
-      plans.set(file.path, {
-        kind: 'move',
-        file,
-        to: path.join(kin.label, file.name),
-        unsure: !sureBeside(kin),
-        ruleId: BUILT_IN.learned,
-        ruleName: `Reads like the files in ${path.basename(kin.label)}`
-      })
+    const besideKin = kin && planBeside(file, kin)
+    if (besideKin) {
+      plans.set(file.path, besideKin)
       continue
     }
     const subject = p.subject ?? repeated.get(file.path) ?? null
