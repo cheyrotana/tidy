@@ -39,6 +39,7 @@ import {
   sandboxTrash
 } from './devCapture'
 import { record } from './devRecord'
+import { applyUpdate, nextUpdate, watchForUpdates } from './updates'
 
 let window: BrowserWindow | null = null
 let tray: Tray | null = null
@@ -169,6 +170,7 @@ function buildTrayMenu(tidy: Tidy): void {
   if (!tray) return
   const s = tidy.settings
   const inbox = tidy.status().inbox
+  const update = nextUpdate()
   tray.setToolTip(
     !s.autoSort ? 'Tidy' : s.paused ? 'Tidy (paused)' : 'Tidy is keeping your folders tidy'
   )
@@ -190,6 +192,9 @@ function buildTrayMenu(tidy: Tidy): void {
           ]
         : []),
       { type: 'separator' },
+      ...(update
+        ? [{ label: `Update to ${update.version}`, click: () => void applyUpdate() }]
+        : []),
       {
         label: 'Quit Tidy',
         click: () => {
@@ -378,6 +383,8 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     shell.showItemInFolder(p)
   })
   handle(CHANNELS.knownFolders, () => ({ folders: knownFolders(), tokens: TEMPLATE_TOKENS }))
+  handle(CHANNELS.version, () => ({ current: app.getVersion(), next: nextUpdate() }))
+  handle(CHANNELS.applyUpdate, applyUpdate)
   handle(CHANNELS.usualFolders, usualFolders)
   handle(CHANNELS.countKinds, countKinds)
   handle(CHANNELS.setupDone, () => setupDone.value)
@@ -428,6 +435,10 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
 
     registerIpc(tidy, setupDone)
     tidy.start()
+    watchForUpdates(() => {
+      window?.webContents.send(EVENTS.changed)
+      buildTrayMenu(tidy)
+    })
 
     globalShortcut.register('CommandOrControl+Alt+F', () => showWindow('search'))
 

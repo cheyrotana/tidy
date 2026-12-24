@@ -27,6 +27,8 @@ Download the file for your computer from the [latest release](https://github.com
 
 These warnings appear because the app is not signed.
 
+**Updates:** on Windows, Tidy updates itself. On a Mac, it shows a button when there is a new version to download.
+
 ## For developers
 
 You need [Node.js](https://nodejs.org) 22.12 or newer.

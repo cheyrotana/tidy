@@ -46,4 +46,8 @@ linux:
   category: Utility
 appImage:
   artifactName: ${name}-${version}.${ext}
+publish:
+  provider: github
+  owner: cheyrotana
+  repo: tidy
 npmRebuild: false

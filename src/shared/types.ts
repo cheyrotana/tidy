@@ -278,6 +278,11 @@ export interface RuleTestResult {
   category: Category
 }
 
+export interface Update {
+  version: string
+  how: 'restart' | 'download'
+}
+
 export type KindCounts = Partial<Record<Category, number>>
 
 /** Everything the window can ask the main process. */
@@ -342,6 +347,8 @@ export interface TidyApi {
     folders: Record<string, string>
     tokens: { token: string; meaning: string }[]
   }>
+  version(): Promise<{ current: string; next: Update | null }>
+  applyUpdate(): Promise<void>
   /** The standard folders this computer has. */
   usualFolders(): Promise<string[]>
   countKinds(folder: string): Promise<KindCounts>

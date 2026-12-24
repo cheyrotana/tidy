@@ -238,6 +238,7 @@ function WordLists({
 export default function SettingsScreen(): React.JSX.Element {
   const [settings] = useLive(() => window.api.getSettings())
   const [status] = useLive(() => window.api.status())
+  const [version] = useLive(() => window.api.version())
   const known = useKnown()?.folders ?? null
   const [error, setError] = useState<string | null>(null)
   const [page, setPage] = useState<Page | null>(null)
@@ -528,6 +529,9 @@ export default function SettingsScreen(): React.JSX.Element {
           on={settings.skipShortcuts}
           set={(v) => void set('skipShortcuts', v)}
         />
+        <Row title="Version">
+          <span className="text-muted tabular-nums">{version?.current}</span>
+        </Row>
       </Group>
     </div>
   )

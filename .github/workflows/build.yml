@@ -17,7 +17,10 @@ jobs:
           - os: windows-latest
             name: windows
             script: build:win
-            files: dist/*-setup.exe
+            files: |
+              dist/*-setup.exe
+              dist/*-setup.exe.blockmap
+              dist/latest.yml
           - os: macos-latest
             name: mac
             script: build:mac

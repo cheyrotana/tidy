@@ -2,7 +2,7 @@ import type { Screen } from '../../../shared/ipc'
 import type { Status } from '../../../shared/types'
 import { baseName, CTRL, isMac, useLive } from '../lib'
 import { FolderGlyph } from './FileTile'
-import { HelpIcon, PauseIcon, PlayIcon, SearchIcon } from './icons'
+import { DownloadIcon, HelpIcon, PauseIcon, PlayIcon, RefreshIcon, SearchIcon } from './icons'
 import { useSizeScan } from '../sizeScan'
 import { Button, Spinner } from './ui'
 
@@ -45,6 +45,8 @@ export default function Sidebar({
 }): React.JSX.Element {
   const scanning = useSizeScan().queue.length > 0
   const [shelves] = useLive(() => window.api.shelves())
+  const [version] = useLive(() => window.api.version())
+  const update = version?.next
   const state = status && describe(status)
   const at = PAGES.findIndex((p) => screen === p.screen || p.also?.includes(screen))
   const togglePause = async (): Promise<void> => {
@@ -149,6 +151,19 @@ export default function Sidebar({
               </p>
             )}
           </div>
+          {update && (
+            <Button
+              size="sm"
+              variant="primary"
+              icon={update.how === 'restart' ? <RefreshIcon /> : <DownloadIcon />}
+              label={
+                update.how === 'restart'
+                  ? `Restart to update to ${update.version}`
+                  : `Download Tidy ${update.version}`
+              }
+              onClick={() => void window.api.applyUpdate()}
+            />
+          )}
           {status.autoSort && (
             <Button
               size="sm"
