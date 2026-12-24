@@ -16,7 +16,6 @@ import {
   RefreshIcon,
   RulesIcon,
   SearchIcon,
-  SparkleIcon,
   XIcon
 } from '../components/icons'
 import Scene from '../components/Scene'
@@ -238,12 +237,12 @@ export default function Sizes({
   const [level, setLevel] = useState<SizeLevel | null>(null)
   const [failed, setError] = useState<string | null>(null)
   const error = failed ?? scanError
-  const [view, setView] = useState<'folders' | 'files' | 'types' | 'suggest'>('folders')
+  const [view, setView] = useState<'folders' | 'files' | 'types'>('folders')
   const [report, setReport] = useState<SizeReport | null>(null)
   const [kids, setKids] = useState<Record<string, SizeLevel>>({})
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState('')
-  const [asking, setAsking] = useState<SizeItem[] | null>(null)
+  const [asking, setAsking] = useState<{ items: SizeItem[]; offered: boolean } | null>(null)
   const [offers, setOffers] = useState<{ level: SizeLevel; list: Suggestion[] } | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [freed, setFreed] = useState<{ bytes: number; stayed: number } | null>(null)
@@ -277,7 +276,7 @@ export default function Sizes({
       alive = false
     }
   }, [root, level])
-  const wanted = view === 'suggest' && level && offers?.level !== level ? level : null
+  const wanted = view === 'files' && level && offers?.level !== level ? level : null
   useEffect(() => {
     if (!wanted) return
     let alive = true
@@ -287,7 +286,11 @@ export default function Sizes({
         setOffers({ level: wanted, list })
         setTicked(tickedAtFirst(list))
       },
-      (e) => alive && setError(errorText(e))
+      (e) => {
+        if (!alive) return
+        setOffers({ level: wanted, list: [] })
+        setError(errorText(e))
+      }
     )
     return () => {
       alive = false
@@ -334,7 +337,7 @@ export default function Sizes({
     try {
       const why = await window.api.keepReason(i.path)
       if (why) setError(why)
-      else setAsking([i])
+      else setAsking({ items: [i], offered: false })
     } catch (e) {
       setError(errorText(e))
     }
@@ -348,12 +351,12 @@ export default function Sizes({
       setError(errorText(e))
     }
   }
-  const remove = async (items: SizeItem[]): Promise<void> => {
+  const remove = async (items: SizeItem[], offered: boolean): Promise<void> => {
     if (!level) return
     setBusy(true)
     try {
       let gone = items.map((i) => i.path)
-      if (view === 'suggest') {
+      if (offered) {
         const r = await window.api.removeSuggested(level.root, gone)
         gone = r.gone
         setFreed({ bytes: r.freed, stayed: items.length - gone.length })
@@ -370,10 +373,15 @@ export default function Sizes({
       const top = next[level.path] ?? level
       setKids(next)
       setOpened((o) => new Set([...o].filter((p) => !inIt(p))))
-      if (inIt(selected)) setSelected(view === 'suggest' ? level.path : folderOf(gone[0]))
+      if (inIt(selected)) setSelected(offered ? level.path : folderOf(gone[0]))
       setLevel(top)
-      if (view === 'suggest')
-        setOffers((o) => o && { level: top, list: o.list.filter((s) => !gone.includes(s.path)) })
+      setOffers(
+        (o) =>
+          o && {
+            level: top,
+            list: o.list.filter((s) => !inIt(s.path) && !(s.keep && inIt(s.keep.path)))
+          }
+      )
       await refreshLevels()
     } catch (e) {
       setError(errorText(e))
@@ -390,11 +398,7 @@ export default function Sizes({
         view === 'types'
           ? typesCsv(report?.types ?? [])
           : itemsCsv(
-              view === 'files'
-                ? (report?.biggest ?? [])
-                : view === 'suggest'
-                  ? (offers?.list ?? [])
-                  : openRows(level.path, kids, opened)
+              view === 'files' ? (report?.biggest ?? []) : openRows(level.path, kids, opened)
             )
       )
       .catch((e) => setError(errorText(e)))
@@ -528,8 +532,7 @@ export default function Sizes({
               options={[
                 { id: 'folders', label: 'Folders', icon: <FolderIcon /> },
                 { id: 'files', label: 'Biggest files', icon: <DriveIcon /> },
-                { id: 'types', label: 'File types', icon: <RulesIcon /> },
-                { id: 'suggest', label: 'Can be deleted', icon: <SparkleIcon /> }
+                { id: 'types', label: 'File types', icon: <RulesIcon /> }
               ]}
             />
           </div>
@@ -551,24 +554,10 @@ export default function Sizes({
             </Panel>
           )}
           {view === 'files' && (
-            <Biggest
-              items={report?.biggest ?? []}
-              whole={level.size}
-              onMenu={(i) => void menu(i)}
-              onDelete={(i) => void askDelete(i)}
-            />
-          )}
-          {view === 'types' && <Types types={report?.types ?? []} whole={level.size} />}
-          {view === 'suggest' && freed && (
-            <Notice>
-              <b>{formatBytes(freed.bytes)}</b> moved to the {BIN}
-              {freed.stayed > 0 && ` · ${freed.stayed.toLocaleString()} in use or changed`}
-            </Notice>
-          )}
-          {view === 'suggest' && (
             <Suggestions
               list={offers?.level === level ? offers.list : null}
               on={ticked}
+              freed={freed}
               onTick={(paths, v) =>
                 setTicked((t) => {
                   const next = new Set(t)
@@ -579,9 +568,18 @@ export default function Sizes({
                   return next
                 })
               }
-              onDelete={setAsking}
+              onDelete={(items) => setAsking({ items, offered: true })}
             />
           )}
+          {view === 'files' && (
+            <Biggest
+              items={report?.biggest ?? []}
+              whole={level.size}
+              onMenu={(i) => void menu(i)}
+              onDelete={(i) => void askDelete(i)}
+            />
+          )}
+          {view === 'types' && <Types types={report?.types ?? []} whole={level.size} />}
         </>
       )}
       {view === 'folders' && level.blocked > 0 && (
@@ -591,10 +589,10 @@ export default function Sizes({
       )}
       {asking && (
         <AskDelete
-          items={asking}
+          items={asking.items}
           busy={busy}
           onNo={() => setAsking(null)}
-          onYes={() => void remove(asking)}
+          onYes={() => void remove(asking.items, asking.offered)}
         />
       )}
     </>

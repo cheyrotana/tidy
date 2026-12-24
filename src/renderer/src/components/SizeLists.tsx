@@ -4,9 +4,8 @@ import { BIN, folderOf, formatBytes } from '../lib'
 import { colorOf, REASONS, share, type Sort, sorted } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
 import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
-import Scene from './Scene'
 import SortHead from './SortHead'
-import { ActionBar, Button, Checkbox, Panel, PickRow } from './ui'
+import { Button, Checkbox, Panel, PickRow, Spinner } from './ui'
 
 const HEAD =
   'flex h-11 items-center gap-4 border-b border-line text-[13px] font-semibold text-muted'
@@ -160,30 +159,56 @@ const total = (list: SizeItem[]): number => list.reduce((n, s) => n + s.size, 0)
 export function Suggestions({
   list,
   on,
+  freed,
   onTick,
   onDelete
 }: {
   list: Suggestion[] | null
+  freed: { bytes: number; stayed: number } | null
   on: Set<string>
   onTick: (paths: string[], v: boolean) => void
   onDelete: (list: Suggestion[]) => void
-}): React.JSX.Element {
+}): React.JSX.Element | null {
   const [sort, setSort] = useState<Sort<FileColumn>>({ by: 'size', down: true })
   const [open, setOpen] = useState<Suggestion['why'] | null>(null)
   const [show, setShow] = useState(10)
-  if (!list) return <Scene kind="search" title="Looking for files you can delete" />
-  if (!list.length) return <Scene kind="empty" title="Nothing to delete" />
-  const chosen = list.filter((s) => on.has(s.path))
+  if (list && !list.length && !freed) return null
+  const chosen = list?.filter((s) => on.has(s.path)) ?? []
   return (
-    <>
-      {REASONS.map(({ why, title }) => ({ why, title, items: list.filter((s) => s.why === why) }))
+    <Panel className="shrink-0">
+      <div className="flex min-h-14 items-center gap-4 py-2 pr-3 pl-4">
+        <h2 className="m-0 mr-auto text-[16px] font-bold">Can be deleted</h2>
+        <span className="text-[13px] text-muted tabular-nums">
+          {freed && `${formatBytes(freed.bytes)} moved to the ${BIN}`}
+          {!!freed?.stayed && ` · ${freed.stayed.toLocaleString()} in use or changed`}
+        </span>
+        {!list && <Spinner />}
+        {!!list?.length && (
+          <>
+            <b className="text-[16px] tabular-nums">{formatBytes(total(chosen))}</b>
+            <Button
+              label={`Move ${chosen.length.toLocaleString()} ticked to the ${BIN}`}
+              size="sm"
+              variant="primary"
+              icon={<TrashIcon />}
+              disabled={!chosen.length}
+              onClick={() => onDelete(chosen)}
+            />
+          </>
+        )}
+      </div>
+      {REASONS.map(({ why, title }) => ({
+        why,
+        title,
+        items: list?.filter((s) => s.why === why) ?? []
+      }))
         .filter((g) => g.items.length)
         .sort((a, b) => total(b.items) - total(a.items))
         .map(({ why, title, items }) => {
           const ticked = items.filter((s) => on.has(s.path)).length
           const isOpen = open === why
           return (
-            <Panel key={why} className="shrink-0">
+            <div key={why} className="border-t border-line">
               <div className="flex items-center gap-3 px-4">
                 <Checkbox
                   checked={ticked === items.length}
@@ -203,13 +228,15 @@ export function Suggestions({
                     setOpen(isOpen ? null : why)
                     setShow(10)
                   }}
-                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-4 text-left"
+                  className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 py-2.5 text-left"
                 >
-                  <span className="min-w-0 flex-1 truncate text-[16px] font-bold">{title}</span>
+                  <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">
+                    {title}
+                  </span>
                   <span className="text-[13px] text-muted tabular-nums">
                     {items.length.toLocaleString()}
                   </span>
-                  <b className="w-20 text-right text-[16px] tabular-nums">
+                  <b className="w-20 text-right text-[14.5px] tabular-nums">
                     {formatBytes(total(items))}
                   </b>
                   {isOpen ? <DownIcon /> : <NextIcon />}
@@ -266,25 +293,9 @@ export function Suggestions({
                   <More left={items.length - show} onClick={() => setShow(show + 30)} />
                 </>
               )}
-            </Panel>
+            </div>
           )
         })}
-      <ActionBar
-        info={
-          <>
-            <b className="text-[16px] text-text tabular-nums">{formatBytes(total(chosen))}</b> ·{' '}
-            {chosen.length.toLocaleString()} ticked
-          </>
-        }
-      >
-        <Button
-          label={`Move to the ${BIN}`}
-          variant="primary"
-          icon={<TrashIcon />}
-          disabled={!chosen.length}
-          onClick={() => onDelete(chosen)}
-        />
-      </ActionBar>
-    </>
+    </Panel>
   )
 }
