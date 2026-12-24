@@ -416,6 +416,19 @@ export class Tidy {
   }
 
   /** Empty folders to the Recycle Bin, each checked again first. */
+  async remove(target: string, size: number): Promise<void> {
+    try {
+      await this.deps.trash(target)
+    } catch {
+      throw new Error(`It may be open, or too big for the ${BIN}`)
+    }
+    this.search.forget(target)
+    await this.store.add([
+      { id: randomUUID(), at: this.now(), kind: 'trashed', from: target, size }
+    ])
+    this.deps.changed()
+  }
+
   async removeFolders(paths: string[]): Promise<number> {
     let gone = 0
     for (const p of paths) {

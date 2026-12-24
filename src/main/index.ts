@@ -2,6 +2,7 @@ import './threads'
 import {
   app,
   BrowserWindow,
+  clipboard,
   dialog,
   globalShortcut,
   ipcMain,
@@ -12,13 +13,15 @@ import {
   Tray
 } from 'electron'
 import { existsSync, statSync } from 'node:fs'
-import { readdir, stat, statfs } from 'node:fs/promises'
+import { readdir, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
 import type { DriveProgress, Plan, Rule, Settings } from '../shared/types'
+import { BIN } from './engine/platform'
+import { whyKeep } from './engine/removable'
 import { Sizes } from './engine/sizes'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
 import { Tidy } from './engine/tidy'
@@ -226,22 +229,69 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     return known.filter((d) => d !== null)
   })
   const sizes = new Sizes()
+  const picked = new Set<string>()
   handle(CHANNELS.scanSizes, async (root: string) => {
     demoOnly(root)
-    if (!(await drives()).includes(root)) throw new Error('That drive is no longer there.')
+    if (!picked.has(root) && !(await drives()).includes(root))
+      throw new Error('That drive is no longer there.')
     return sizes.scan(root, (p) => window?.webContents.send(EVENTS.sizeProgress, p))
   })
   handle(CHANNELS.stopSizes, () => sizes.stop())
-  handle(CHANNELS.openSize, (folder: string) => sizes.open(folder))
+  handle(CHANNELS.openSize, (folder: string, root: string) => sizes.open(folder, root))
+  const keepReason = (p: string): string | null => {
+    demoOnly(p)
+    if (!sizes.covers(p)) return 'Scan it first'
+    return whyKeep(p, knownFolders(), [app.getPath('userData'), dirname(app.getPath('exe'))])
+  }
+  handle(CHANNELS.keepReason, keepReason)
+  handle(CHANNELS.removeSize, async (p: string) => {
+    const why = keepReason(p)
+    if (why) throw new Error(why)
+    const { size, forget } = await sizes.weigh(p)
+    await tidy.remove(p, size)
+    forget()
+  })
+  handle(
+    CHANNELS.sizeMenu,
+    (p: string) =>
+      new Promise<'delete' | null>((done) => {
+        let chosen: 'delete' | null = null
+        Menu.buildFromTemplate([
+          { label: 'Open', click: () => void shell.openPath(p) },
+          { label: 'Show in folder', click: () => shell.showItemInFolder(p) },
+          { label: 'Copy path', click: () => clipboard.writeText(p) },
+          { type: 'separator' },
+          {
+            label: `Move to the ${BIN}`,
+            enabled: keepReason(p) === null,
+            click: () => (chosen = 'delete')
+          }
+        ]).popup({ window: window!, callback: () => setTimeout(() => done(chosen), 50) })
+      })
+  )
+  handle(CHANNELS.exportSizes, async (name: string, csv: string) => {
+    const r = await dialog.showSaveDialog(window!, {
+      defaultPath: join(knownFolders().documents, `${name}.csv`),
+      filters: [{ name: 'CSV', extensions: ['csv'] }]
+    })
+    if (r.canceled || !r.filePath) return false
+    await writeFile(r.filePath, '\ufeff' + csv, 'utf8')
+    return true
+  })
   handle(CHANNELS.sizeReport, (root: string) => sizes.report(root))
   handle(CHANNELS.pickFolder, async () => {
     // The end-to-end check cannot click a system dialog.
-    if (sandbox && process.env['TIDY_PICK']) return process.env['TIDY_PICK']
+    if (sandbox && process.env['TIDY_PICK']) {
+      picked.add(process.env['TIDY_PICK'])
+      return process.env['TIDY_PICK']
+    }
     const r = await dialog.showOpenDialog(window!, {
       title: 'Choose a folder',
       properties: ['openDirectory']
     })
-    return r.canceled ? null : r.filePaths[0]
+    if (r.canceled) return null
+    picked.add(r.filePaths[0])
+    return r.filePaths[0]
   })
   // A folder opens; a file is shown selected in its folder.
   handle(CHANNELS.showInFolder, (p: string) => {

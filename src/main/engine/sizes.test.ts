@@ -74,6 +74,34 @@ describe('sizes', () => {
     rmSync(path.join(D, 'Lots'), { recursive: true })
   })
 
+  it('takes a deleted folder off every total', async () => {
+    put('Trip/video.avi', 2048 * KB)
+    put('Trip/Raw/one.raw', 1024 * KB)
+    put('Trip/Raw/two.raw', 512 * KB)
+    const sizes = new Sizes()
+    const trip = path.join(D, 'Trip')
+    const before = await sizes.scan(D)
+    await sizes.scan(trip)
+    const { size, forget } = await sizes.weigh(path.join(trip, 'Raw'))
+    expect(size).toBe(1536 * KB)
+    rmSync(path.join(trip, 'Raw'), { recursive: true })
+    forget()
+    const after = (await sizes.open(D, D))!
+    expect(after.size).toBe(before.size - 1536 * KB)
+    expect([after.files, after.folders]).toEqual([before.files - 2, before.folders - 1])
+    for (const root of [D, trip]) {
+      const level = (await sizes.open(trip, root))!
+      expect(level).toMatchObject({ root, size: 2048 * KB, files: 1, folders: 0 })
+      expect(level.items.map((i) => i.name)).toEqual(['video.avi'])
+      expect(sizes.report(root)!.types.some((t) => t.ext === 'raw')).toBe(false)
+      expect(sizes.report(root)!.biggest.some((b) => b.name === 'one.raw')).toBe(false)
+    }
+    expect(sizes.covers(path.join(D, 'film.mp4'))).toBe(true)
+    expect(sizes.covers(D)).toBe(false)
+    expect(sizes.covers(path.dirname(D))).toBe(false)
+    rmSync(trip, { recursive: true })
+  })
+
   it('opens nothing outside a scanned drive', async () => {
     const sizes = new Sizes()
     expect(await sizes.open(D)).toBeNull()

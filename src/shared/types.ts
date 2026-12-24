@@ -306,7 +306,13 @@ export interface TidyApi {
   /** Add up everything on a drive. Only looks, never changes a file. */
   scanSizes(root: string): Promise<SizeLevel>
   stopSizes(): Promise<void>
-  openSize(folder: string): Promise<SizeLevel | null>
+  openSize(folder: string, root: string): Promise<SizeLevel | null>
+  /** Why something from a scan may not be deleted, or null. */
+  keepReason(path: string): Promise<string | null>
+  /** Send something from a scan to the Recycle Bin. */
+  removeSize(path: string): Promise<void>
+  sizeMenu(path: string): Promise<'delete' | null>
+  exportSizes(name: string, csv: string): Promise<boolean>
   sizeReport(root: string): Promise<SizeReport | null>
   search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
   openFile(path: string): Promise<void>

@@ -61,6 +61,7 @@ export const AlertIcon = svg(
 )
 export const EditIcon = svg(<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4" />)
 export const BackIcon = svg(<path d="M15 6l-6 6 6 6" />)
+export const DownloadIcon = svg(<path d="M12 4v11M7 10l5 5 5-5M5 20h14" />)
 export const OpenIcon = svg(<path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6" />)
 export const HelpIcon = svg(
   <>

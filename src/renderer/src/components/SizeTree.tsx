@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
 import type { SizeItem, SizeLevel } from '../../../shared/types'
-import { formatBytes } from '../lib'
+import { BIN, formatBytes } from '../lib'
 import { colorOf, share } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
-import { DownIcon, NextIcon, OpenIcon, UpIcon } from './icons'
+import { DownIcon, NextIcon, OpenIcon, TrashIcon, UpIcon } from './icons'
 import { Button } from './ui'
 
 type Column = 'name' | 'size' | 'length' | 'files' | 'folders' | 'mtimeMs'
@@ -16,7 +16,7 @@ const COLUMNS: { id: Column; label: string }[] = [
   { id: 'mtimeMs', label: 'Modified' }
 ]
 const GRID =
-  'grid grid-cols-[minmax(220px,1fr)_104px_76px_76px_76px_68px_88px_36px] items-center gap-x-3'
+  'grid grid-cols-[minmax(170px,1fr)_104px_72px_72px_64px_64px_84px_76px] items-center gap-x-3'
 const PAGE = 200
 
 type Row =
@@ -32,7 +32,9 @@ export default function SizeTree({
   opened,
   selected,
   onToggle,
-  onSelect
+  onSelect,
+  onMenu,
+  onDelete
 }: {
   root: string
   levels: Record<string, SizeLevel>
@@ -40,6 +42,8 @@ export default function SizeTree({
   selected: string
   onToggle: (item: SizeItem) => void
   onSelect: (item: SizeItem) => void
+  onMenu: (item: SizeItem) => void
+  onDelete: (item: SizeItem) => void
 }): React.JSX.Element {
   const [sort, setSort] = useState<{ by: Column; down: boolean }>({ by: 'size', down: true })
   const [pages, setPages] = useState<Record<string, number>>({})
@@ -101,7 +105,7 @@ export default function SizeTree({
 
   return (
     <div className="overflow-x-auto">
-      <div role="treegrid" aria-label="Folders by size" className="min-w-[860px] px-4 pb-2">
+      <div role="treegrid" aria-label="Folders by size" className="min-w-[830px] px-4 pb-2">
         <div
           role="row"
           className={`${GRID} h-11 border-b border-line text-[13px] font-semibold text-muted`}
@@ -152,6 +156,7 @@ export default function SizeTree({
               aria-level={depth + 1}
               aria-expanded={i.folder ? isOpen : undefined}
               aria-selected={selected === i.path}
+              onContextMenu={() => onMenu(i)}
               className={`${GRID} h-10 rounded-lg text-[13.5px] tabular-nums ${
                 selected === i.path ? 'bg-accent-wash' : 'hover:bg-raise'
               }`}
@@ -179,6 +184,7 @@ export default function SizeTree({
                   onClick={() => onSelect(i)}
                   onDoubleClick={() => i.folder && onToggle(i)}
                   onKeyDown={(e) => {
+                    if (e.key === 'Delete') onDelete(i)
                     if (!i.folder) return
                     if ((e.key === 'ArrowRight' && !isOpen) || (e.key === 'ArrowLeft' && isOpen))
                       onToggle(i)
@@ -205,12 +211,20 @@ export default function SizeTree({
                 {i.folder ? i.folders.toLocaleString() : ''}
               </span>
               <span className="text-right text-muted">{day(i.mtimeMs)}</span>
-              <Button
-                size="sm"
-                icon={<OpenIcon />}
-                label="Show in folder"
-                onClick={() => void window.api.showInFolder(i.path)}
-              />
+              <span className="flex justify-end gap-1">
+                <Button
+                  size="sm"
+                  icon={<OpenIcon />}
+                  label="Show in folder"
+                  onClick={() => void window.api.showInFolder(i.path)}
+                />
+                <Button
+                  size="sm"
+                  icon={<TrashIcon />}
+                  label={`Move to the ${BIN}`}
+                  onClick={() => onDelete(i)}
+                />
+              </span>
             </div>
           )
         })}

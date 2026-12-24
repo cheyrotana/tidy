@@ -34,6 +34,15 @@ async function run(): Promise<void> {
   off()
 }
 
+export async function refreshLevels(): Promise<void> {
+  const fresh = await Promise.all(
+    Object.keys(state.levels).map(async (r) => [r, await window.api.openSize(r, r)] as const)
+  )
+  const levels = { ...state.levels }
+  for (const [r, l] of fresh) if (l) levels[r] = l
+  set({ levels })
+}
+
 export function scanSizes(roots: string[]): void {
   const idle = !state.queue.length
   set({ error: null, queue: [...new Set([...state.queue, ...roots])] })

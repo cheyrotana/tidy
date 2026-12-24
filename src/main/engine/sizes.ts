@@ -38,6 +38,14 @@ export function onDisk(s: { size: number; blocks?: number }): number {
   return taken > s.size + LARGEST_CLUSTER ? s.size : taken
 }
 
+const same = (a: string, b: string): boolean =>
+  process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase()
+
+const under = (outer: string, p: string): boolean => {
+  const rel = path.relative(outer, p)
+  return !rel.startsWith('..') && !path.isAbsolute(rel)
+}
+
 class Tally {
   private big: SizeItem[] = []
   private floor = 0
@@ -58,6 +66,17 @@ class Tally {
     this.floor = this.big[BIGGEST - 1]?.size ?? 0
   }
 
+  drop(gone: Tally, target: string): void {
+    this.big = this.big.filter((i) => !under(target, i.path))
+    for (const [ext, less] of gone.types) {
+      const type = this.types.get(ext)
+      if (!type) continue
+      type.size = Math.max(0, type.size - less.size)
+      type.files = Math.max(0, type.files - less.files)
+      if (!type.files) this.types.delete(ext)
+    }
+  }
+
   report(): SizeReport {
     this.trim()
     return { biggest: this.big, types: [...this.types.values()].sort((a, b) => b.size - a.size) }
@@ -74,6 +93,12 @@ const itemOf = (dir: string, x: Node | Leaf): SizeItem => ({
   mtimeMs: x.mtimeMs,
   folder: isNode(x)
 })
+
+const take = (total: { size: number; length: number; files: number }, x: Node | Leaf): void => {
+  total.size = Math.max(0, total.size - x.size)
+  total.length = Math.max(0, total.length - x.length)
+  total.files = Math.max(0, total.files - (isNode(x) ? x.files : 1))
+}
 
 /** Add up a folder without following links, so nothing is counted twice or outside it. */
 export async function measure(
@@ -172,12 +197,9 @@ export async function measure(
   return walk(root, root)
 }
 
-const same = (a: string, b: string): boolean =>
-  process.platform === 'linux' ? a === b : a.toLowerCase() === b.toLowerCase()
-
 export class Sizes {
   private measured = new Map<string, Node>()
-  private reports = new Map<string, SizeReport>()
+  private tallies = new Map<string, Tally>()
   private job: AbortController | null = null
 
   async scan(root: string, onProgress?: (p: SizeProgress) => void): Promise<SizeLevel> {
@@ -186,15 +208,55 @@ export class Sizes {
     try {
       const tally = new Tally()
       this.measured.set(root, await measure(root, onProgress, job.signal, tally))
-      this.reports.set(root, tally.report())
+      this.tallies.set(root, tally)
     } finally {
       if (this.job === job) this.job = null
     }
-    return (await this.open(root))!
+    return (await this.open(root, root))!
   }
 
   report(root: string): SizeReport | null {
-    return this.reports.get(root) ?? null
+    return this.tallies.get(root)?.report() ?? null
+  }
+
+  covers(target: string): boolean {
+    return [...this.measured.keys()].some((root) => !same(root, target) && under(root, target))
+  }
+
+  /** Call before the item is removed. The function it returns takes the item off every total. */
+  async weigh(target: string): Promise<{ size: number; forget: () => void }> {
+    const s = await fs.lstat(target)
+    const gone = new Tally()
+    const name = path.basename(target)
+    const fresh = s.isDirectory()
+      ? await measure(target, undefined, undefined, gone)
+      : { name, size: onDisk(s), length: s.size, mtimeMs: s.mtimeMs }
+    if (!isNode(fresh)) gone.add(path.dirname(target), fresh)
+    const forget = (): void => {
+      for (const [root, top] of this.measured) {
+        if (same(root, target) || !under(root, target)) continue
+        const chain = [top]
+        for (const part of path.relative(root, path.dirname(target)).split(path.sep)) {
+          const next = chain
+            .at(-1)!
+            .items?.filter(isNode)
+            .find((n) => same(n.name, part))
+          if (!next) break
+          chain.push(next)
+        }
+        const parent = chain.at(-1)!
+        const known = parent.items?.find((x) => same(x.name, name))
+        const was = known ?? fresh
+        if (known) parent.items = parent.items!.filter((x) => x !== known)
+        else if (parent.items) take(parent.rest, was)
+        for (const node of chain) {
+          take(node, was)
+          if (isNode(was)) node.folders = Math.max(0, node.folders - was.folders - 1)
+        }
+        this.tallies.get(root)?.drop(gone, target)
+      }
+    }
+    return { size: fresh.size, forget }
   }
 
   stop(): void {
@@ -202,8 +264,9 @@ export class Sizes {
   }
 
   /** One folder of a drive that was scanned, or null when it was not. */
-  async open(folder: string): Promise<SizeLevel | null> {
+  async open(folder: string, from?: string): Promise<SizeLevel | null> {
     for (const [root, top] of this.measured) {
+      if (from && !same(from, root)) continue
       const rel = path.relative(root, folder)
       if (rel.startsWith('..') || path.isAbsolute(rel)) continue
       let node: Node | undefined = top
