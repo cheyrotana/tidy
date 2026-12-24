@@ -119,11 +119,25 @@ const ART: Record<Category, React.JSX.Element> = {
   )
 }
 
-export function FileTile({ name, off }: { name: string; off?: boolean }): React.JSX.Element {
+export function FileTile({
+  name,
+  off,
+  size = 28
+}: {
+  name: string
+  off?: boolean
+  size?: number
+}): React.JSX.Element {
   const kind = categoryOf(name, splitName(name).ext)
   const color = COLOR[kind]
   return (
-    <svg width="28" height="34" viewBox="0 0 28 34" aria-hidden="true" className="file-tile">
+    <svg
+      width={size}
+      height={(size * 34) / 28}
+      viewBox="0 0 28 34"
+      aria-hidden="true"
+      className="file-tile"
+    >
       <rect width="28" height="34" fill={off ? '#3a4d44' : color} />
       <rect width="6.5" height="34" fill={color} />
       <g

@@ -26,6 +26,7 @@ export const CHANNELS: Record<Invokable, string> = {
   scanSizes: 'tidy:scan-sizes',
   stopSizes: 'tidy:stop-sizes',
   openSize: 'tidy:open-size',
+  sizeReport: 'tidy:size-report',
   scanDrive: 'tidy:scan-drive',
   scanSpace: 'tidy:scan-space',
   search: 'tidy:search',

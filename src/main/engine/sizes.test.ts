@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { Sizes } from './sizes'
+import { onDisk, Sizes } from './sizes'
 
 const KB = 1024
 let D = ''
@@ -41,11 +41,50 @@ describe('sizes', () => {
     expect(notes?.items).toMatchObject([{ name: 'a.txt', size: 128 * KB, folder: false }])
   })
 
+  it('counts folders, finds the newest file, and lists big files and types', async () => {
+    const sizes = new Sizes()
+    const top = await sizes.scan(D)
+    const games = top.items.find((i) => i.name === 'Games')!
+    expect(games).toMatchObject({ folders: 1, length: 3136 * KB })
+    expect(Date.now() - games.mtimeMs).toBeLessThan(60_000)
+    const report = sizes.report(D)!
+    expect(report.biggest.map((i) => i.name)).toEqual([
+      'world.dat',
+      'film.mp4',
+      'a.txt',
+      'small.txt'
+    ])
+    expect(report.biggest[0].path).toBe(path.join(D, 'Games', 'Big', 'world.dat'))
+    expect(report.types).toEqual([
+      { ext: 'dat', size: 3072 * KB, files: 1 },
+      { ext: 'mp4', size: 2048 * KB, files: 1 },
+      { ext: 'txt', size: 192 * KB, files: 2 }
+    ])
+    expect(sizes.report(path.join(D, 'Games'))).toBeNull()
+  })
+
+  it('misses no big file on a crowded drive', async () => {
+    for (let i = 0; i < 260; i++) put(`Lots/${i % 13}/f${i}.bin`, (((i * 37) % 260) + 1) * 4 * KB)
+    const sizes = new Sizes()
+    await sizes.scan(path.join(D, 'Lots'))
+    const { biggest } = sizes.report(path.join(D, 'Lots'))!
+    expect(biggest.map((b) => b.size / (4 * KB))).toEqual(
+      Array.from({ length: 100 }, (_, i) => 260 - i)
+    )
+    rmSync(path.join(D, 'Lots'), { recursive: true })
+  })
+
   it('opens nothing outside a scanned drive', async () => {
     const sizes = new Sizes()
     expect(await sizes.open(D)).toBeNull()
     await sizes.scan(path.join(D, 'Games'))
     expect(await sizes.open(path.join(D, 'Notes'))).toBeNull()
+  })
+
+  it('does not believe an impossible size on the disk', () => {
+    expect(onDisk({ size: 281, blocks: 16379090528843700 })).toBe(281)
+    expect(onDisk({ size: 5000, blocks: 16 })).toBe(8192)
+    expect(onDisk({ size: 9_000_000, blocks: 0 })).toBe(0)
   })
 
   it('stops when asked', async () => {
@@ -61,6 +100,6 @@ describe('sizes', () => {
     await sizes.scan(D)
     const crowd = await sizes.open(path.join(D, 'Crowd'))
     expect(crowd?.items).toHaveLength(60)
-    expect(crowd?.rest).toEqual({ size: 160 * KB, files: 10 })
+    expect(crowd?.rest).toEqual({ size: 160 * KB, length: 160 * KB, files: 10 })
   })
 })

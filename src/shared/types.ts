@@ -119,20 +119,31 @@ export interface SizeProgress {
 export interface SizeItem {
   name: string
   path: string
+  /** Space taken on the disk. `length` is what the files hold, which is more for cloud files. */
   size: number
+  length: number
   files: number
+  folders: number
+  mtimeMs: number
   folder: boolean
+}
+export interface SizeReport {
+  biggest: SizeItem[]
+  types: { ext: string; size: number; files: number }[]
 }
 export interface SizeLevel {
   root: string
   path: string
   size: number
+  length: number
   files: number
+  folders: number
+  mtimeMs: number
   /** Folders Windows would not let Tidy look into. */
   blocked: number
   items: SizeItem[]
   /** Everything too small to list. */
-  rest: { size: number; files: number }
+  rest: { size: number; length: number; files: number }
 }
 
 /** What sorting a whole drive would do. */
@@ -296,6 +307,7 @@ export interface TidyApi {
   scanSizes(root: string): Promise<SizeLevel>
   stopSizes(): Promise<void>
   openSize(folder: string): Promise<SizeLevel | null>
+  sizeReport(root: string): Promise<SizeReport | null>
   search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
   openFile(path: string): Promise<void>
   /** Find space to free in the watched folders (root null) or in a drive or folder. */

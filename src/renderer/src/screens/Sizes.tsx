@@ -1,30 +1,39 @@
 import { useEffect, useState } from 'react'
-import type { DriveSpace, SizeItem, SizeLevel, SizeProgress } from '../../../shared/types'
-import { categoryOf, splitName } from '../../../shared/classify'
-import { FileTile, FolderGlyph } from '../components/FileTile'
-import { DownIcon, NextIcon, OpenIcon, RefreshIcon, SearchIcon, XIcon } from '../components/icons'
+import type {
+  DriveSpace,
+  SizeItem,
+  SizeLevel,
+  SizeProgress,
+  SizeReport
+} from '../../../shared/types'
+import { FileTile } from '../components/FileTile'
+import {
+  FolderIcon,
+  NextIcon,
+  OpenIcon,
+  RefreshIcon,
+  RulesIcon,
+  SearchIcon,
+  SparkleIcon,
+  XIcon
+} from '../components/icons'
 import Scene from '../components/Scene'
-import { Button, Notice, Panel, Spinner } from '../components/ui'
-import { COLOR, folderColor } from '../fileColors'
-import { baseName, errorText, formatBytes } from '../lib'
+import SizeTree from '../components/SizeTree'
+import { Button, Notice, Options, Panel, Spinner } from '../components/ui'
+import { folderColor } from '../fileColors'
+import { baseName, errorText, folderOf, formatBytes } from '../lib'
 import { scanSizes, useSizeScan } from '../sizeScan'
+import { colorOf, share } from '../sizes'
 import { treemap } from '../treemap'
 
 const MAP_W = 880
-const MAP_H = 380
+const MAP_H = 190
 const BLOCKS = 16
-const ROWS = 12
 const REST = '#4f665c'
 
 const driveLabel = (p: string): string => {
   const letter = /^([a-z]):\\?$/i.exec(p)?.[1]
   return letter ? `Drive ${letter.toUpperCase()}` : baseName(p)
-}
-const colorOf = (i: SizeItem): string =>
-  i.folder ? folderColor(i.name) : COLOR[categoryOf(i.name, splitName(i.name).ext)]
-const share = (part: number, whole: number): string => {
-  const p = whole ? (part / whole) * 100 : 0
-  return p > 0 && p < 1 ? '<1%' : `${Math.round(p)}%`
 }
 
 function Drive({
@@ -153,6 +162,73 @@ function Map({
   )
 }
 
+function Biggest({ items, whole }: { items: SizeItem[]; whole: number }): React.JSX.Element {
+  return (
+    <>
+      {items.map((i) => (
+        <div
+          key={i.path}
+          className="flex items-center gap-4 border-b border-line py-2 pr-3 pl-4 last:border-b-0"
+        >
+          <FileTile name={i.name} />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[15px] font-bold">{i.name}</span>
+            <span className="block truncate text-[12.5px] text-muted">{folderOf(i.path)}</span>
+          </span>
+          <span className="w-24 shrink-0 text-right text-[13px] text-muted tabular-nums">
+            {new Date(i.mtimeMs).toLocaleDateString()}
+          </span>
+          <span className="w-20 shrink-0 text-right text-[15px] font-bold tabular-nums">
+            {formatBytes(i.size)}
+            <span className="block text-[12.5px] font-medium text-muted">
+              {share(i.size, whole)}
+            </span>
+          </span>
+          <Button
+            size="sm"
+            icon={<OpenIcon />}
+            label="Show in folder"
+            onClick={() => void window.api.showInFolder(i.path)}
+          />
+        </div>
+      ))}
+    </>
+  )
+}
+
+function Types({ types, whole }: { types: SizeReport['types']; whole: number }): React.JSX.Element {
+  const top = types[0]?.size || 1
+  return (
+    <>
+      {types.slice(0, 100).map((t) => {
+        const name = t.ext ? `.${t.ext}` : 'No type'
+        return (
+          <div
+            key={t.ext}
+            className="flex items-center gap-4 border-b border-line px-4 py-2.5 text-[14px] tabular-nums last:border-b-0"
+          >
+            <b className="w-28 shrink-0 truncate">{name}</b>
+            <span className="h-2 flex-1 overflow-hidden rounded-full bg-field">
+              <span
+                className="block h-full rounded-full"
+                style={{
+                  width: `${(t.size / top) * 100}%`,
+                  background: colorOf({ name: `x.${t.ext}`, folder: false })
+                }}
+              />
+            </span>
+            <span className="w-28 shrink-0 text-right text-muted">
+              {t.files.toLocaleString()} {t.files === 1 ? 'file' : 'files'}
+            </span>
+            <span className="w-12 shrink-0 text-right text-muted">{share(t.size, whole)}</span>
+            <b className="w-20 shrink-0 text-right">{formatBytes(t.size)}</b>
+          </div>
+        )
+      })}
+    </>
+  )
+}
+
 export default function Sizes({
   onWorking
 }: {
@@ -164,15 +240,38 @@ export default function Sizes({
   const [level, setLevel] = useState<SizeLevel | null>(null)
   const [failed, setError] = useState<string | null>(null)
   const error = failed ?? scanError
-  const [all, setAll] = useState(false)
+  const [view, setView] = useState<'folders' | 'files' | 'types'>('folders')
+  const [report, setReport] = useState<SizeReport | null>(null)
+  const [kids, setKids] = useState<Record<string, SizeLevel>>({})
+  const [opened, setOpened] = useState<Set<string>>(new Set())
+  const [selected, setSelected] = useState('')
 
   useEffect(() => {
     window.api.driveSpace().then(setDrives, (e) => setError(errorText(e)))
   }, [])
+  const enter = (l: SizeLevel): void => {
+    setLevel(l)
+    setKids({ [l.path]: l })
+    setOpened(new Set())
+    setSelected(l.path)
+    setView('folders')
+  }
   if (awaited && !queue.includes(awaited)) {
     setAwaited(null)
-    if (levels[awaited] && !level) setLevel(levels[awaited])
+    if (levels[awaited] && !level) enter(levels[awaited])
   }
+  const root = level?.root
+  useEffect(() => {
+    if (!root) return
+    let alive = true
+    window.api.sizeReport(root).then(
+      (next) => alive && setReport(next),
+      (e) => alive && setError(errorText(e))
+    )
+    return () => {
+      alive = false
+    }
+  }, [root, level])
   useEffect(() => {
     onWorking(!!level)
     return () => onWorking(false)
@@ -183,17 +282,32 @@ export default function Sizes({
     scanSizes(roots)
     setAwaited(show ? roots[0] : null)
   }
-  const go = async (path: string): Promise<void> => {
+  const load = async (path: string): Promise<SizeLevel | null> => {
+    if (kids[path]) return kids[path]
     try {
       const l = await window.api.openSize(path)
-      setAll(false)
-      if (l) setLevel(l)
-      document.querySelector('main')?.scrollTo(0, 0)
+      if (l) setKids((k) => ({ ...k, [path]: l }))
+      return l
     } catch (e) {
       setError(errorText(e))
+      return null
     }
   }
-  const open = (i: SizeItem): void => void (i.folder ? go(i.path) : window.api.showInFolder(i.path))
+  const reveal = async (path: string): Promise<void> => {
+    if (!(await load(path))) return
+    setSelected(path)
+    setOpened((o) => new Set(o).add(path))
+  }
+  const toggle = (i: SizeItem): void => {
+    if (!opened.has(i.path)) return void reveal(i.path)
+    setOpened((o) => new Set([...o].filter((p) => p !== i.path)))
+  }
+  const select = (i: SizeItem): void => {
+    if (i.folder) void load(i.path)
+    setSelected(i.path)
+  }
+  const open = (i: SizeItem): void =>
+    void (i.folder ? reveal(i.path) : window.api.showInFolder(i.path))
   const scanning = queue.length > 0
 
   if (!level)
@@ -232,7 +346,7 @@ export default function Sizes({
               progress={scanning && progress?.root === d.path ? progress : null}
               waiting={queue.includes(d.path) && progress?.root !== d.path}
               open={() => {
-                if (levels[d.path]) void go(d.path)
+                if (levels[d.path]) enter(levels[d.path])
                 else scan([d.path], !scanning)
               }}
             />
@@ -241,8 +355,9 @@ export default function Sizes({
       </>
     )
 
-  const inside = level.path.slice(level.root.length).split(/[\\/]/).filter(Boolean)
-  const sepChar = level.path.includes('\\') ? '\\' : '/'
+  const shown = view === 'folders' ? (kids[selected] ?? kids[folderOf(selected)] ?? level) : level
+  const inside = shown.path.slice(level.root.length).split(/[\\/]/).filter(Boolean)
+  const sepChar = level.root.includes('\\') ? '\\' : '/'
   const trail = [
     { label: driveLabel(level.root), path: level.root },
     ...inside.map((label, i) => ({
@@ -251,8 +366,6 @@ export default function Sizes({
     }))
   ]
   const near = trail.slice(-3)
-  const biggest = level.items[0]?.size || 1
-  const rows = level.items.slice(0, all ? undefined : ROWS)
   return (
     <>
       <div className="flex min-h-11 items-center gap-3">
@@ -274,7 +387,7 @@ export default function Sizes({
               ) : (
                 <button
                   type="button"
-                  onClick={() => void go(t.path)}
+                  onClick={() => setSelected(t.path)}
                   className="cursor-pointer truncate text-muted transition-colors hover:text-accent"
                 >
                   {t.label}
@@ -284,7 +397,7 @@ export default function Sizes({
           ))}
         </h1>
         <span className="shrink-0 text-[15px] font-bold text-muted tabular-nums">
-          {formatBytes(level.size)} · {level.files.toLocaleString()} files
+          {formatBytes(shown.size)} · {shown.files.toLocaleString()} files
         </span>
         <Button
           label="Scan again"
@@ -299,60 +412,35 @@ export default function Sizes({
       {level.size === 0 ? (
         <Scene kind="empty" title="Nothing here" />
       ) : (
-        <Map level={level} open={open} />
-      )}
-      {!!level.items.length && (
-        <Panel className="mb-8 shrink-0">
-          {rows.map((i) => (
-            <div
-              key={i.path}
-              className="flex items-center gap-3 border-b border-line py-2 pr-3 pl-4 last:border-b-0"
-            >
-              <button
-                type="button"
-                aria-label={`${i.folder ? 'Look inside' : 'Show'} ${i.name}`}
-                onClick={() => open(i)}
-                className="flex min-w-0 flex-1 cursor-pointer items-center gap-4 text-left"
-              >
-                <span className="flex w-[30px] shrink-0 justify-center">
-                  {i.folder ? <FolderGlyph size={30} name={i.name} /> : <FileTile name={i.name} />}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-bold">{i.name}</span>
-                  <span className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-field">
-                    <span
-                      className="block h-full rounded-full"
-                      style={{ width: `${(i.size / biggest) * 100}%`, background: colorOf(i) }}
-                    />
-                  </span>
-                </span>
-                <span className="w-24 shrink-0 text-right text-[15px] font-bold tabular-nums">
-                  {formatBytes(i.size)}
-                  <span className="block text-[12.5px] font-medium text-muted">
-                    {share(i.size, level.size)}
-                  </span>
-                </span>
-              </button>
-              <Button
-                size="sm"
-                icon={<OpenIcon />}
-                label="Show in folder"
-                onClick={() => void window.api.showInFolder(i.path)}
+        <>
+          <div className="self-start">
+            <Options
+              name="Show"
+              value={view}
+              onChange={setView}
+              options={[
+                { id: 'folders', label: 'Folders', icon: <FolderIcon /> },
+                { id: 'files', label: 'Biggest files', icon: <SparkleIcon /> },
+                { id: 'types', label: 'File types', icon: <RulesIcon /> }
+              ]}
+            />
+          </div>
+          {view === 'folders' && shown.size > 0 && <Map level={shown} open={open} />}
+          <Panel className="mb-8 shrink-0">
+            {view === 'folders' && (
+              <SizeTree
+                root={level.path}
+                levels={kids}
+                opened={opened}
+                selected={selected}
+                onToggle={toggle}
+                onSelect={select}
               />
-            </div>
-          ))}
-          {!all && level.items.length > ROWS && (
-            <button
-              type="button"
-              aria-label="Show more"
-              data-tip={`${level.items.length - ROWS} more`}
-              onClick={() => setAll(true)}
-              className="flex w-full cursor-pointer justify-center py-3 text-muted transition-colors hover:text-accent"
-            >
-              <DownIcon />
-            </button>
-          )}
-        </Panel>
+            )}
+            {view === 'files' && <Biggest items={report?.biggest ?? []} whole={level.size} />}
+            {view === 'types' && <Types types={report?.types ?? []} whole={level.size} />}
+          </Panel>
+        </>
       )}
       {level.blocked > 0 && (
         <p className="m-0 pb-8 text-center text-[13px] text-muted">

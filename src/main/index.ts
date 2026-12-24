@@ -1,3 +1,4 @@
+import './threads'
 import {
   app,
   BrowserWindow,
@@ -232,6 +233,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   })
   handle(CHANNELS.stopSizes, () => sizes.stop())
   handle(CHANNELS.openSize, (folder: string) => sizes.open(folder))
+  handle(CHANNELS.sizeReport, (root: string) => sizes.report(root))
   handle(CHANNELS.pickFolder, async () => {
     // The end-to-end check cannot click a system dialog.
     if (sandbox && process.env['TIDY_PICK']) return process.env['TIDY_PICK']

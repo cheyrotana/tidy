@@ -1,8 +1,9 @@
 import { promises as fs, type Dirent } from 'node:fs'
 import path from 'node:path'
-import type { SizeItem, SizeLevel, SizeProgress } from '../../shared/types'
+import type { SizeItem, SizeLevel, SizeProgress, SizeReport } from '../../shared/types'
 
 const KEEP = 60
+const BIGGEST = 100
 const SMALL = 1024 * 1024
 const AT_ONCE = 24
 const REPORT_MS = 150
@@ -10,27 +11,76 @@ const REPORT_MS = 150
 interface Node {
   name: string
   size: number
+  length: number
   files: number
+  folders: number
+  mtimeMs: number
   blocked: number
   /** Missing when the folder is small: its contents are read again if it is opened. */
   items?: (Node | Leaf)[]
-  rest: { size: number; files: number }
+  rest: SizeLevel['rest']
 }
 interface Leaf {
   name: string
   size: number
+  length: number
+  mtimeMs: number
 }
 const isNode = (x: Node | Leaf): x is Node => 'files' in x
 
-/** Space really taken on the disk, so an online-only cloud file counts as nothing. */
-const onDisk = (s: { size: number; blocks?: number }): number =>
-  s.blocks === undefined ? s.size : s.blocks * 512
+const LARGEST_CLUSTER = 2 * 1024 * 1024
+
+// An online-only cloud file takes no space. For tiny files kept in its own index, Windows can
+// report a random number of blocks, so an impossible one is not believed.
+export function onDisk(s: { size: number; blocks?: number }): number {
+  if (s.blocks === undefined) return s.size
+  const taken = s.blocks * 512
+  return taken > s.size + LARGEST_CLUSTER ? s.size : taken
+}
+
+class Tally {
+  private big: SizeItem[] = []
+  private floor = 0
+  private types = new Map<string, { ext: string; size: number; files: number }>()
+
+  add(dir: string, leaf: Leaf): void {
+    const ext = path.extname(leaf.name).slice(1).toLowerCase()
+    const type = this.types.get(ext) ?? { ext, size: 0, files: 0 }
+    type.size += leaf.size
+    type.files++
+    this.types.set(ext, type)
+    if (this.big.length >= BIGGEST * 2) this.trim()
+    if (leaf.size > this.floor) this.big.push(itemOf(dir, leaf))
+  }
+
+  private trim(): void {
+    this.big = this.big.sort((a, b) => b.size - a.size).slice(0, BIGGEST)
+    this.floor = this.big[BIGGEST - 1]?.size ?? 0
+  }
+
+  report(): SizeReport {
+    this.trim()
+    return { biggest: this.big, types: [...this.types.values()].sort((a, b) => b.size - a.size) }
+  }
+}
+
+const itemOf = (dir: string, x: Node | Leaf): SizeItem => ({
+  name: x.name,
+  path: path.join(dir, x.name),
+  size: x.size,
+  length: x.length,
+  files: isNode(x) ? x.files : 1,
+  folders: isNode(x) ? x.folders : 0,
+  mtimeMs: x.mtimeMs,
+  folder: isNode(x)
+})
 
 /** Add up a folder without following links, so nothing is counted twice or outside it. */
 export async function measure(
   root: string,
   onProgress: (p: SizeProgress) => void = () => {},
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  tally?: Tally
 ): Promise<Node> {
   let running = 0
   // Last in, first out: finishes folders it has started, which keeps memory low on big drives.
@@ -51,7 +101,16 @@ export async function measure(
   let told = 0
 
   const walk = async (dir: string, name: string): Promise<Node> => {
-    const node: Node = { name, size: 0, files: 0, blocked: 0, rest: { size: 0, files: 0 } }
+    const node: Node = {
+      name,
+      size: 0,
+      length: 0,
+      files: 0,
+      folders: 0,
+      mtimeMs: 0,
+      blocked: 0,
+      rest: { size: 0, length: 0, files: 0 }
+    }
     const found: (Node | Leaf)[] = []
     const dirs = await slot(async () => {
       signal?.throwIfAborted()
@@ -70,8 +129,12 @@ export async function measure(
             const s = await fs.lstat(path.join(dir, e.name)).catch(() => null)
             if (!s) return
             const size = onDisk(s)
-            found.push({ name: e.name, size })
+            const leaf = { name: e.name, size, length: s.size, mtimeMs: s.mtimeMs }
+            found.push(leaf)
+            tally?.add(dir, leaf)
             node.size += size
+            node.length += s.size
+            node.mtimeMs = Math.max(node.mtimeMs, s.mtimeMs)
             node.files++
             files++
             bytes += size
@@ -87,16 +150,22 @@ export async function measure(
     for (const child of await Promise.all(dirs.map((e) => walk(path.join(dir, e.name), e.name)))) {
       found.push(child)
       node.size += child.size
+      node.length += child.length
       node.files += child.files
+      node.folders += child.folders + 1
+      node.mtimeMs = Math.max(node.mtimeMs, child.mtimeMs)
       node.blocked += child.blocked
     }
     if (node.size >= SMALL || dir === root) {
       found.sort((a, b) => b.size - a.size)
-      node.items = found.slice(0, KEEP)
-      for (const x of found.slice(KEEP)) {
+      let kept = 0
+      node.items = found.filter((x) => {
+        if (isNode(x) || kept++ < KEEP) return true
         node.rest.size += x.size
-        node.rest.files += isNode(x) ? x.files : 1
-      }
+        node.rest.length += x.length
+        node.rest.files++
+        return false
+      })
     }
     return node
   }
@@ -108,17 +177,24 @@ const same = (a: string, b: string): boolean =>
 
 export class Sizes {
   private measured = new Map<string, Node>()
+  private reports = new Map<string, SizeReport>()
   private job: AbortController | null = null
 
   async scan(root: string, onProgress?: (p: SizeProgress) => void): Promise<SizeLevel> {
     this.job?.abort()
     const job = (this.job = new AbortController())
     try {
-      this.measured.set(root, await measure(root, onProgress, job.signal))
+      const tally = new Tally()
+      this.measured.set(root, await measure(root, onProgress, job.signal, tally))
+      this.reports.set(root, tally.report())
     } finally {
       if (this.job === job) this.job = null
     }
     return (await this.open(root))!
+  }
+
+  report(root: string): SizeReport | null {
+    return this.reports.get(root) ?? null
   }
 
   stop(): void {
@@ -141,16 +217,13 @@ export class Sizes {
         root,
         path: at,
         size: node.size,
+        length: node.length,
         files: node.files,
+        folders: node.folders,
+        mtimeMs: node.mtimeMs,
         blocked: node.blocked,
         rest: node.rest,
-        items: (node.items ?? []).map((x): SizeItem => ({
-          name: x.name,
-          path: path.join(at, x.name),
-          size: x.size,
-          files: isNode(x) ? x.files : 1,
-          folder: isNode(x)
-        }))
+        items: (node.items ?? []).map((x) => itemOf(at, x))
       }
     }
     return null
