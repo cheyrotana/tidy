@@ -12,7 +12,7 @@ import {
   shell,
   Tray
 } from 'electron'
-import { existsSync, readFileSync, statSync } from 'original-fs'
+import { existsSync, statSync } from 'original-fs'
 import { access, constants, readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -562,10 +562,9 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     globalShortcut.register('CommandOrControl+Alt+F', () => showWindow('search'))
 
     // The picture is 32 pixels, and a Mac's menu bar has room for 16 points.
+    const picture = nativeImage.createFromPath(trayIcon)
     tray = new Tray(
-      isMac
-        ? nativeImage.createFromBuffer(readFileSync(trayIcon), { scaleFactor: 2 })
-        : nativeImage.createFromPath(trayIcon)
+      isMac ? nativeImage.createFromBuffer(picture.toPNG(), { scaleFactor: 2 }) : picture
     )
     tray.on('click', () => showWindow())
     buildTrayMenu(tidy)
