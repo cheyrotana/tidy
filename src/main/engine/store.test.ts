@@ -39,11 +39,12 @@ describe('the list of sorted files', () => {
     expect(store.entry('big-0')).toBeDefined()
   })
 
-  it('knows a later file with the same name is another file', () => {
+  it('knows a later file with the same name is another file', async () => {
     const store = new Store(dir, known)
     store.wentBack(sort('x', 1)[0], 100)
     expect(store.isKept({ path: 'A0', bornMs: 100 })).toBe(true)
     expect(store.isKept({ path: 'a0', bornMs: 200 })).toBe(false)
+    await store.flush()
   })
 
   it('still leaves alone what an older version of Tidy put back', () => {

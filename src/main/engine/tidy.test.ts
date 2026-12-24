@@ -257,6 +257,10 @@ describe('Tidy', () => {
         expect(unsafeFolder(p, known)).toMatch(/system/)
       expect(unsafeFolder('/Users/me/Library/CloudStorage/Drive', known)).toBeNull()
       expect(unsafeFolder('/Volumes/USB', known)).toBeNull()
+      const moved = { ...known, home: '/Volumes/Big/me' }
+      expect(unsafeFolder('/Volumes/Big/me/Library/Mail', moved)).toMatch(/system/)
+      expect(unsafeFolder('/Volumes/Big/me/Library/CloudStorage/Drive', moved)).toBeNull()
+      expect(unsafeFolder('/Volumes/Big/me/Library books', moved)).toBeNull()
     }
     expect(unsafeFolder(known.home, known)).toMatch(/user folder/)
     expect(unsafeFolder(known.downloads, known)).toBeNull()

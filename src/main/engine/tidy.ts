@@ -94,9 +94,15 @@ export function unsafeFolder(folder: string, known: KnownFolders): string | null
   const appData =
     /[\\/]appdata([\\/]|$)/.test(lower) && !/[\\/]appdata[\\/]local[\\/]temp([\\/]|$)/.test(lower)
   // iCloud Drive and other cloud folders live inside a Mac's Library, but hold the user's own files.
+  // A home folder can also be on another disk.
+  const home = key(known.home) + '/library'
+  const inLibrary =
+    /^\/users\/[^/]+\/library(\/.*)?$/.exec(lower) ??
+    (path.sep === '/' && (lower + '/').startsWith(home + '/')
+      ? [lower, lower.slice(home.length)]
+      : null)
   const macLibrary =
-    /^\/users\/[^/]+\/library(\/|$)/.test(lower) &&
-    !/^\/users\/[^/]+\/library\/(mobile documents|cloudstorage)\/./.test(lower)
+    !!inLibrary && !/^\/(mobile documents|cloudstorage)\/./.test(inLibrary[1] ?? '')
   const macSystem =
     /^\/(usr|bin|sbin|etc|opt|dev|private|system|library|applications|var)(\/|$)/.test(lower) ||
     /^\/(users|volumes)$/.test(lower)
