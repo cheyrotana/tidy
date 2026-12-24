@@ -86,6 +86,11 @@ export class FolderWatcher {
       })
       this.watchers.set(folder, w)
       this.remember(folder)
+      // macOS can miss files that arrive just as watching starts, so look once more.
+      if (process.platform === 'darwin')
+        setTimeout(() => {
+          if (this.watchers.get(folder) === w) this.touchUnseen(folder)
+        }, 500).unref()
       this.onProblem(folder, null)
     } catch (e) {
       this.onProblem(
@@ -96,11 +101,24 @@ export class FolderWatcher {
     }
   }
 
-  private remember(folder: string): void {
-    for (const name of readdirSync(folder)) {
+  private stamps(folder: string): [string, string][] {
+    return readdirSync(folder).flatMap((name): [string, string][] => {
       const p = path.join(folder, name)
       const st = statSync(p, { throwIfNoEntry: false })
-      if (st?.isFile()) this.seen.set(p, stamp(st))
+      return st?.isFile() ? [[p, stamp(st)]] : []
+    })
+  }
+
+  private remember(folder: string): void {
+    for (const [p, s] of this.stamps(folder)) this.seen.set(p, s)
+  }
+
+  private touchUnseen(folder: string): void {
+    try {
+      for (const [p, s] of this.stamps(folder))
+        if (this.seen.get(p) !== s && !this.timers.has(p)) this.touch(p, folder)
+    } catch (e) {
+      this.onProblem(folder, (e as Error).message)
     }
   }
 
