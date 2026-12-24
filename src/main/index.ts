@@ -13,13 +13,13 @@ import {
   Tray
 } from 'electron'
 import { existsSync, statSync } from 'node:fs'
-import { readdir, stat, statfs, writeFile } from 'node:fs/promises'
+import { readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
-import type { DriveProgress, Plan, Rule, Settings } from '../shared/types'
+import type { DriveProgress, Plan, Rule, Settings, Suggestion } from '../shared/types'
 import { setReader } from './engine/content'
 import { countKinds } from './engine/kinds'
 import { BIN, isMac } from './engine/platform'
@@ -27,6 +27,7 @@ import { readerIn } from './engine/reader'
 import startReader from './engine/readWorker?nodeWorker'
 import { whyKeep } from './engine/removable'
 import { Sizes } from './engine/sizes'
+import { stillFits, suggest, type Places } from './engine/suggest'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
 import { Tidy, unsafeFolder } from './engine/tidy'
 import {
@@ -276,10 +277,11 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   })
   handle(CHANNELS.stopSizes, () => sizes.stop())
   handle(CHANNELS.openSize, (folder: string, root: string) => sizes.open(folder, root))
+  const ownFolders = (): string[] => [app.getPath('userData'), dirname(app.getPath('exe'))]
   const keepReason = (p: string): string | null => {
     demoOnly(p)
     if (!sizes.covers(p)) return 'Scan it first'
-    return whyKeep(p, knownFolders(), [app.getPath('userData'), dirname(app.getPath('exe'))])
+    return whyKeep(p, knownFolders(), ownFolders())
   }
   handle(CHANNELS.keepReason, keepReason)
   handle(CHANNELS.removeSize, async (p: string) => {
@@ -288,6 +290,44 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     const { size, forget } = await sizes.weigh(p)
     await tidy.remove(p, size)
     forget()
+  })
+  const places = async (): Promise<Places> => {
+    const temp = sandbox ? join(sandbox, 'Drive D', 'Temp') : app.getPath('temp')
+    const windows = process.platform === 'win32'
+    return {
+      known: knownFolders(),
+      own: ownFolders(),
+      temp: await realpath(temp).catch(() => temp),
+      local: sandbox
+        ? join(sandbox, 'Drive D', 'AppLocal')
+        : (windows && process.env['LOCALAPPDATA']) || null,
+      roaming: !sandbox && windows ? app.getPath('appData') : null
+    }
+  }
+  const offered = new Map<string, Suggestion[]>()
+  handle(CHANNELS.suggestSizes, async (root: string) => {
+    demoOnly(root)
+    const list = await suggest(sizes.worth(root), (p) => sizes.open(p, root), await places())
+    offered.set(root, list)
+    return list
+  })
+  handle(CHANNELS.removeSuggested, async (root: string, paths: string[]) => {
+    const wanted = new Set(paths)
+    const gone: string[] = []
+    let freed = 0
+    for (const s of offered.get(root)?.filter((o) => wanted.has(o.path)) ?? []) {
+      try {
+        if (!(await stillFits(s))) continue
+        const { size, forget } = await sizes.weigh(s.path)
+        await tidy.remove(s.path, size)
+        forget()
+        gone.push(s.path)
+        freed += size
+      } catch {
+        // In use: it stays, and the window says how many stayed.
+      }
+    }
+    return { gone, freed }
   })
   handle(
     CHANNELS.sizeMenu,

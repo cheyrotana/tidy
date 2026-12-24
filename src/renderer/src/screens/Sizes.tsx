@@ -4,29 +4,29 @@ import type {
   SizeItem,
   SizeLevel,
   SizeProgress,
-  SizeReport
+  SizeReport,
+  Suggestion
 } from '../../../shared/types'
-import { FileTile } from '../components/FileTile'
 import {
   CheckIcon,
   DownloadIcon,
+  DriveIcon,
   FolderIcon,
   NextIcon,
-  OpenIcon,
   RefreshIcon,
   RulesIcon,
   SearchIcon,
   SparkleIcon,
-  TrashIcon,
   XIcon
 } from '../components/icons'
 import Scene from '../components/Scene'
+import { Biggest, Suggestions, Types } from '../components/SizeLists'
 import SizeTree from '../components/SizeTree'
 import { Button, Notice, Options, Panel, Spinner } from '../components/ui'
 import { folderColor } from '../fileColors'
-import { baseName, BIN, errorText, folderOf, formatBytes } from '../lib'
+import { baseName, BIN, errorText, files, folderOf, formatBytes } from '../lib'
 import { refreshLevels, scanSizes, useSizeScan } from '../sizeScan'
-import { colorOf, itemsCsv, openRows, share, typesCsv } from '../sizes'
+import { colorOf, itemsCsv, openRows, tickedAtFirst, typesCsv } from '../sizes'
 import { treemap } from '../treemap'
 
 const MAP_W = 880
@@ -173,21 +173,24 @@ function Map({
 }
 
 function AskDelete({
-  item,
+  items,
   busy,
   onNo,
   onYes
 }: {
-  item: SizeItem
+  items: SizeItem[]
   busy: boolean
   onNo: () => void
   onYes: () => void
 }): React.JSX.Element {
+  const [first] = items
+  const what = items.length === 1 ? `“${first.name}”` : `${items.length.toLocaleString()} items`
+  const inside = items.length === 1 && first.folder ? ` · ${files(first.files)}` : ''
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Move ${item.name} to the ${BIN}`}
+      aria-label={`Move ${what} to the ${BIN}`}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-6"
       onKeyDown={(e) => {
         if (e.key === 'Escape' && !busy) onNo()
@@ -196,12 +199,8 @@ function AskDelete({
       <div className="w-full max-w-[720px]">
         <Scene
           kind="ask"
-          title={`Move “${item.name}” to the ${BIN}?`}
-          sub={
-            item.folder
-              ? `${formatBytes(item.size)} · ${item.files.toLocaleString()} ${item.files === 1 ? 'file' : 'files'}`
-              : formatBytes(item.size)
-          }
+          title={`Move ${what} to the ${BIN}?`}
+          sub={`${formatBytes(items.reduce((n, i) => n + i.size, 0))}${inside}`}
           left={
             <Button
               autoFocus
@@ -228,90 +227,6 @@ function AskDelete({
   )
 }
 
-function Biggest({
-  items,
-  whole,
-  onMenu,
-  onDelete
-}: {
-  items: SizeItem[]
-  whole: number
-  onMenu: (i: SizeItem) => void
-  onDelete: (i: SizeItem) => void
-}): React.JSX.Element {
-  return (
-    <>
-      {items.map((i) => (
-        <div
-          key={i.path}
-          onContextMenu={() => onMenu(i)}
-          className="flex items-center gap-4 border-b border-line py-2 pr-3 pl-4 last:border-b-0"
-        >
-          <FileTile name={i.name} />
-          <span className="min-w-0 flex-1">
-            <span className="block truncate text-[15px] font-bold">{i.name}</span>
-            <span className="block truncate text-[12.5px] text-muted">{folderOf(i.path)}</span>
-          </span>
-          <span className="w-24 shrink-0 text-right text-[13px] text-muted tabular-nums">
-            {new Date(i.mtimeMs).toLocaleDateString()}
-          </span>
-          <span className="w-20 shrink-0 text-right text-[15px] font-bold tabular-nums">
-            {formatBytes(i.size)}
-            <span className="block text-[12.5px] font-medium text-muted">
-              {share(i.size, whole)}
-            </span>
-          </span>
-          <Button
-            size="sm"
-            icon={<OpenIcon />}
-            label="Show in folder"
-            onClick={() => void window.api.showInFolder(i.path)}
-          />
-          <Button
-            size="sm"
-            icon={<TrashIcon />}
-            label={`Move to the ${BIN}`}
-            onClick={() => onDelete(i)}
-          />
-        </div>
-      ))}
-    </>
-  )
-}
-
-function Types({ types, whole }: { types: SizeReport['types']; whole: number }): React.JSX.Element {
-  const top = types[0]?.size || 1
-  return (
-    <>
-      {types.slice(0, 100).map((t) => {
-        const name = t.ext ? `.${t.ext}` : 'No type'
-        return (
-          <div
-            key={t.ext}
-            className="flex items-center gap-4 border-b border-line px-4 py-2.5 text-[14px] tabular-nums last:border-b-0"
-          >
-            <b className="w-28 shrink-0 truncate">{name}</b>
-            <span className="h-2 flex-1 overflow-hidden rounded-full bg-field">
-              <span
-                className="block h-full rounded-full"
-                style={{
-                  width: `${(t.size / top) * 100}%`,
-                  background: colorOf({ name: `x.${t.ext}`, folder: false })
-                }}
-              />
-            </span>
-            <span className="w-28 shrink-0 text-right text-muted">
-              {t.files.toLocaleString()} {t.files === 1 ? 'file' : 'files'}
-            </span>
-            <span className="w-12 shrink-0 text-right text-muted">{share(t.size, whole)}</span>
-            <b className="w-20 shrink-0 text-right">{formatBytes(t.size)}</b>
-          </div>
-        )
-      })}
-    </>
-  )
-}
-
 export default function Sizes({
   onWorking
 }: {
@@ -323,12 +238,15 @@ export default function Sizes({
   const [level, setLevel] = useState<SizeLevel | null>(null)
   const [failed, setError] = useState<string | null>(null)
   const error = failed ?? scanError
-  const [view, setView] = useState<'folders' | 'files' | 'types'>('folders')
+  const [view, setView] = useState<'folders' | 'files' | 'types' | 'suggest'>('folders')
   const [report, setReport] = useState<SizeReport | null>(null)
   const [kids, setKids] = useState<Record<string, SizeLevel>>({})
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState('')
-  const [asking, setAsking] = useState<SizeItem | null>(null)
+  const [asking, setAsking] = useState<SizeItem[] | null>(null)
+  const [offers, setOffers] = useState<{ level: SizeLevel; list: Suggestion[] } | null>(null)
+  const [ticked, setTicked] = useState<Set<string>>(new Set())
+  const [freed, setFreed] = useState<{ bytes: number; stayed: number } | null>(null)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -340,6 +258,8 @@ export default function Sizes({
     setOpened(new Set())
     setSelected(l.path)
     setView('folders')
+    setOffers(null)
+    setFreed(null)
   }
   if (awaited && !queue.includes(awaited)) {
     setAwaited(null)
@@ -357,6 +277,22 @@ export default function Sizes({
       alive = false
     }
   }, [root, level])
+  const wanted = view === 'suggest' && level && offers?.level !== level ? level : null
+  useEffect(() => {
+    if (!wanted) return
+    let alive = true
+    window.api.suggestSizes(wanted.root).then(
+      (list) => {
+        if (!alive) return
+        setOffers({ level: wanted, list })
+        setTicked(tickedAtFirst(list))
+      },
+      (e) => alive && setError(errorText(e))
+    )
+    return () => {
+      alive = false
+    }
+  }, [wanted])
   useEffect(() => {
     onWorking(!!level)
     return () => onWorking(false)
@@ -398,7 +334,7 @@ export default function Sizes({
     try {
       const why = await window.api.keepReason(i.path)
       if (why) setError(why)
-      else setAsking(i)
+      else setAsking([i])
     } catch (e) {
       setError(errorText(e))
     }
@@ -412,13 +348,18 @@ export default function Sizes({
       setError(errorText(e))
     }
   }
-  const remove = async (i: SizeItem): Promise<void> => {
+  const remove = async (items: SizeItem[]): Promise<void> => {
     if (!level) return
     setBusy(true)
     try {
-      await window.api.removeSize(i.path)
+      let gone = items.map((i) => i.path)
+      if (view === 'suggest') {
+        const r = await window.api.removeSuggested(level.root, gone)
+        gone = r.gone
+        setFreed({ bytes: r.freed, stayed: items.length - gone.length })
+      } else await window.api.removeSize(gone[0])
       const inIt = (p: string): boolean =>
-        p === i.path || p.startsWith(i.path + '\\') || p.startsWith(i.path + '/')
+        gone.some((g) => p === g || p.startsWith(g + '\\') || p.startsWith(g + '/'))
       const fresh = await Promise.all(
         Object.keys(kids)
           .filter((p) => !inIt(p))
@@ -426,10 +367,13 @@ export default function Sizes({
       )
       const next: Record<string, SizeLevel> = {}
       for (const l of fresh) if (l) next[l.path] = l
+      const top = next[level.path] ?? level
       setKids(next)
       setOpened((o) => new Set([...o].filter((p) => !inIt(p))))
-      setSelected((s) => (inIt(s) ? folderOf(i.path) : s))
-      setLevel(next[level.path] ?? level)
+      if (inIt(selected)) setSelected(view === 'suggest' ? level.path : folderOf(gone[0]))
+      setLevel(top)
+      if (view === 'suggest')
+        setOffers((o) => o && { level: top, list: o.list.filter((s) => !gone.includes(s.path)) })
       await refreshLevels()
     } catch (e) {
       setError(errorText(e))
@@ -446,7 +390,11 @@ export default function Sizes({
         view === 'types'
           ? typesCsv(report?.types ?? [])
           : itemsCsv(
-              view === 'files' ? (report?.biggest ?? []) : openRows(level.path, kids, opened)
+              view === 'files'
+                ? (report?.biggest ?? [])
+                : view === 'suggest'
+                  ? (offers?.list ?? [])
+                  : openRows(level.path, kids, opened)
             )
       )
       .catch((e) => setError(errorText(e)))
@@ -579,16 +527,17 @@ export default function Sizes({
               onChange={setView}
               options={[
                 { id: 'folders', label: 'Folders', icon: <FolderIcon /> },
-                { id: 'files', label: 'Biggest files', icon: <SparkleIcon /> },
-                { id: 'types', label: 'File types', icon: <RulesIcon /> }
+                { id: 'files', label: 'Biggest files', icon: <DriveIcon /> },
+                { id: 'types', label: 'File types', icon: <RulesIcon /> },
+                { id: 'suggest', label: 'Can be deleted', icon: <SparkleIcon /> }
               ]}
             />
           </div>
           {view === 'folders' && shown.size > 0 && (
             <Map level={shown} open={open} menu={(i) => void menu(i)} />
           )}
-          <Panel className="mb-8 shrink-0">
-            {view === 'folders' && (
+          {view === 'folders' && (
+            <Panel className="mb-8 shrink-0">
               <SizeTree
                 root={level.path}
                 levels={kids}
@@ -599,27 +548,50 @@ export default function Sizes({
                 onMenu={(i) => void menu(i)}
                 onDelete={(i) => void askDelete(i)}
               />
-            )}
-            {view === 'files' && (
-              <Biggest
-                items={report?.biggest ?? []}
-                whole={level.size}
-                onMenu={(i) => void menu(i)}
-                onDelete={(i) => void askDelete(i)}
-              />
-            )}
-            {view === 'types' && <Types types={report?.types ?? []} whole={level.size} />}
-          </Panel>
+            </Panel>
+          )}
+          {view === 'files' && (
+            <Biggest
+              items={report?.biggest ?? []}
+              whole={level.size}
+              onMenu={(i) => void menu(i)}
+              onDelete={(i) => void askDelete(i)}
+            />
+          )}
+          {view === 'types' && <Types types={report?.types ?? []} whole={level.size} />}
+          {view === 'suggest' && freed && (
+            <Notice>
+              <b>{formatBytes(freed.bytes)}</b> moved to the {BIN}
+              {freed.stayed > 0 && ` · ${freed.stayed.toLocaleString()} in use or changed`}
+            </Notice>
+          )}
+          {view === 'suggest' && (
+            <Suggestions
+              list={offers?.level === level ? offers.list : null}
+              on={ticked}
+              onTick={(paths, v) =>
+                setTicked((t) => {
+                  const next = new Set(t)
+                  for (const p of paths) {
+                    if (v) next.add(p)
+                    else next.delete(p)
+                  }
+                  return next
+                })
+              }
+              onDelete={setAsking}
+            />
+          )}
         </>
       )}
-      {level.blocked > 0 && (
+      {view === 'folders' && level.blocked > 0 && (
         <p className="m-0 pb-8 text-center text-[13px] text-muted">
           {level.blocked.toLocaleString()} locked folders not counted
         </p>
       )}
       {asking && (
         <AskDelete
-          item={asking}
+          items={asking}
           busy={busy}
           onNo={() => setAsking(null)}
           onYes={() => void remove(asking)}

@@ -105,6 +105,14 @@ export interface DriveProgress {
   folder?: string
 }
 
+export interface Suggestion extends SizeItem {
+  why: 'cache' | 'temp' | 'crash' | 'partial' | 'copy' | 'installer' | 'old'
+  /** For a copy: the one that stays. */
+  keep?: { path: string; mtimeMs: number }
+  /** For a cache: a file that exists while its app is open. */
+  lock?: string
+}
+
 export interface DriveSpace {
   path: string
   total: number
@@ -313,6 +321,9 @@ export interface TidyApi {
   keepReason(path: string): Promise<string | null>
   /** Send something from a scan to the Recycle Bin. */
   removeSize(path: string): Promise<void>
+  suggestSizes(root: string): Promise<Suggestion[]>
+  /** Only takes paths that suggestSizes gave, and only while they have not changed. */
+  removeSuggested(root: string, paths: string[]): Promise<{ gone: string[]; freed: number }>
   sizeMenu(path: string): Promise<'delete' | null>
   exportSizes(name: string, csv: string): Promise<boolean>
   sizeReport(root: string): Promise<SizeReport | null>

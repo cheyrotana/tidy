@@ -1,4 +1,4 @@
-import type { SizeItem, SizeLevel, SizeReport } from '../../shared/types'
+import type { SizeItem, SizeLevel, SizeReport, Suggestion } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
 import { COLOR, folderColor } from './fileColors'
 
@@ -41,3 +41,35 @@ export const typesCsv = (types: SizeReport['types']): string =>
     ['Type', 'On disk (bytes)', 'Files'],
     ...types.map((t) => [t.ext ? `.${t.ext}` : 'No type', t.size, t.files])
   ])
+
+export interface Sort<C> {
+  by: C
+  down: boolean
+}
+
+export function sorted<T extends { size: number }, C extends keyof T>(
+  list: T[],
+  sort: Sort<C>
+): T[] {
+  return [...list].sort((a, b) => {
+    const x = a[sort.by]
+    const y = b[sort.by]
+    const by =
+      typeof x === 'number' && typeof y === 'number'
+        ? x - y
+        : String(x).localeCompare(String(y), undefined, { numeric: true })
+    return (sort.down ? -by : by) || b.size - a.size
+  })
+}
+
+export const REASONS: { why: Suggestion['why']; title: string; ticked: boolean }[] = [
+  { why: 'cache', title: 'App caches', ticked: true },
+  { why: 'temp', title: 'Temporary files', ticked: true },
+  { why: 'crash', title: 'Crash reports', ticked: true },
+  { why: 'partial', title: 'Unfinished downloads', ticked: true },
+  { why: 'copy', title: 'Extra copies', ticked: true },
+  { why: 'installer', title: 'Old installers', ticked: false },
+  { why: 'old', title: 'Big, untouched for a year', ticked: false }
+]
+export const tickedAtFirst = (list: Suggestion[]): Set<string> =>
+  new Set(list.filter((s) => REASONS.find((r) => r.why === s.why)?.ticked).map((s) => s.path))

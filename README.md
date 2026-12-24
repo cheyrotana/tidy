@@ -6,7 +6,7 @@ Tidy is a desktop app for Windows and Mac that sorts messy folders. Pick a folde
 - **Clear names**: `chapter_3 (1).pdf` becomes `Chapter 3 – Routing Protocols.pdf`. You can keep the old name.
 - **Sort new files automatically**, if you switch it on.
 - **Free up space** by finding exact copies, old installers and big files.
-- **See what fills a drive or folder** in a folder tree with sizes, dates, the biggest files and file types. Delete from it to the Recycle Bin, or export the list.
+- **See what fills a drive or folder** in a folder tree with the biggest files and file types. Tidy points out what can be deleted without touching Windows or your apps.
 - **Search** files by the words inside them.
 
 Everything stays on your computer.

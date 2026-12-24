@@ -5,6 +5,7 @@ import type { SizeItem, SizeLevel, SizeProgress, SizeReport } from '../../shared
 const KEEP = 60
 const BIGGEST = 100
 const SMALL = 1024 * 1024
+const WORTH_IT = 5 * 1024 * 1024
 const AT_ONCE = 24
 const REPORT_MS = 150
 
@@ -48,6 +49,7 @@ const under = (outer: string, p: string): boolean => {
 
 class Tally {
   private big: SizeItem[] = []
+  worth: SizeItem[] = []
   private floor = 0
   private types = new Map<string, { ext: string; size: number; files: number }>()
 
@@ -57,6 +59,7 @@ class Tally {
     type.size += leaf.size
     type.files++
     this.types.set(ext, type)
+    if (leaf.size >= WORTH_IT) this.worth.push(itemOf(dir, leaf))
     if (this.big.length >= BIGGEST * 2) this.trim()
     if (leaf.size > this.floor) this.big.push(itemOf(dir, leaf))
   }
@@ -68,6 +71,7 @@ class Tally {
 
   drop(gone: Tally, target: string): void {
     this.big = this.big.filter((i) => !under(target, i.path))
+    this.worth = this.worth.filter((i) => !under(target, i.path))
     for (const [ext, less] of gone.types) {
       const type = this.types.get(ext)
       if (!type) continue
@@ -217,6 +221,10 @@ export class Sizes {
 
   report(root: string): SizeReport | null {
     return this.tallies.get(root)?.report() ?? null
+  }
+
+  worth(root: string): SizeItem[] {
+    return this.tallies.get(root)?.worth ?? []
   }
 
   covers(target: string): boolean {

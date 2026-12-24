@@ -1,23 +1,21 @@
 import { useMemo, useState } from 'react'
 import type { SizeItem, SizeLevel } from '../../../shared/types'
 import { BIN, formatBytes } from '../lib'
-import { colorOf, share } from '../sizes'
+import { colorOf, share, type Sort, sorted } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
-import { DownIcon, NextIcon, OpenIcon, TrashIcon, UpIcon } from './icons'
+import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
+import SortHead from './SortHead'
 import { Button } from './ui'
 
-type Column = 'name' | 'size' | 'length' | 'files' | 'folders' | 'mtimeMs'
+type Column = 'name' | 'size' | 'files' | 'mtimeMs'
 
 const COLUMNS: { id: Column; label: string }[] = [
-  { id: 'length', label: 'Size' },
-  { id: 'size', label: 'On disk' },
+  { id: 'size', label: 'Size' },
   { id: 'files', label: 'Files' },
-  { id: 'folders', label: 'Folders' },
   { id: 'mtimeMs', label: 'Modified' }
 ]
-const GRID =
-  'grid grid-cols-[minmax(170px,1fr)_104px_72px_72px_64px_64px_84px_76px] items-center gap-x-3'
-const PAGE = 200
+const GRID = 'grid grid-cols-[minmax(200px,1fr)_120px_80px_72px_88px_76px] items-center gap-x-3'
+const PAGE = 50
 
 type Row =
   | { kind: 'item'; item: SizeItem; depth: number; whole: number }
@@ -45,22 +43,15 @@ export default function SizeTree({
   onMenu: (item: SizeItem) => void
   onDelete: (item: SizeItem) => void
 }): React.JSX.Element {
-  const [sort, setSort] = useState<{ by: Column; down: boolean }>({ by: 'size', down: true })
+  const [sort, setSort] = useState<Sort<Column>>({ by: 'size', down: true })
   const [pages, setPages] = useState<Record<string, number>>({})
 
   const rows = useMemo(() => {
     const out: Row[] = []
-    const compare = (a: SizeItem, b: SizeItem): number => {
-      const by =
-        sort.by === 'name'
-          ? a.name.localeCompare(b.name, undefined, { numeric: true })
-          : a[sort.by] - b[sort.by]
-      return (sort.down ? -by : by) || b.size - a.size
-    }
     const add = (path: string, depth: number): void => {
       const level = levels[path]
       if (!level) return
-      const items = [...level.items].sort(compare)
+      const items = sorted(level.items, sort)
       const show = (pages[path] ?? 1) * PAGE
       for (const item of items.slice(0, show)) {
         out.push({ kind: 'item', item, depth, whole: level.size })
@@ -75,21 +66,6 @@ export default function SizeTree({
     return out
   }, [root, levels, opened, sort, pages])
 
-  const heading = (id: Column, label: string, left = false): React.JSX.Element => (
-    <button
-      key={id}
-      type="button"
-      role="columnheader"
-      aria-sort={sort.by !== id ? 'none' : sort.down ? 'descending' : 'ascending'}
-      onClick={() => setSort((s) => ({ by: id, down: s.by === id ? !s.down : id !== 'name' }))}
-      className={`flex cursor-pointer items-center gap-1 transition-colors hover:text-text ${
-        left ? '' : 'justify-end'
-      } ${sort.by === id ? 'text-accent' : ''}`}
-    >
-      {label}
-      {sort.by === id && (sort.down ? <DownIcon /> : <UpIcon />)}
-    </button>
-  )
   const indent = (depth: number): React.CSSProperties => ({ paddingLeft: depth * 20 })
   const bar = (size: number, whole: number, color: string): React.JSX.Element => (
     <span className="flex items-center gap-2">
@@ -105,16 +81,18 @@ export default function SizeTree({
 
   return (
     <div className="overflow-x-auto">
-      <div role="treegrid" aria-label="Folders by size" className="min-w-[830px] px-4 pb-2">
+      <div role="treegrid" aria-label="Folders by size" className="min-w-[720px] px-4 pb-2">
         <div
           role="row"
           className={`${GRID} h-11 border-b border-line text-[13px] font-semibold text-muted`}
         >
-          {heading('name', 'Name', true)}
+          <SortHead id="name" label="Name" sort={sort} onSort={setSort} className="" />
           <span role="columnheader" className="text-right">
             %
           </span>
-          {COLUMNS.map((c) => heading(c.id, c.label))}
+          {COLUMNS.map((c) => (
+            <SortHead key={c.id} {...c} sort={sort} onSort={setSort} />
+          ))}
           <span />
         </div>
         {rows.map((r) => {
@@ -142,7 +120,6 @@ export default function SizeTree({
                   <span className="pl-[62px]">Smaller files</span>
                 </span>
                 {bar(r.rest.size, r.whole, 'var(--color-edge)')}
-                <span className="text-right">{formatBytes(r.rest.length)}</span>
                 <span className="text-right">{formatBytes(r.rest.size)}</span>
                 <span className="text-right">{r.rest.files.toLocaleString()}</span>
               </div>
@@ -157,7 +134,7 @@ export default function SizeTree({
               aria-expanded={i.folder ? isOpen : undefined}
               aria-selected={selected === i.path}
               onContextMenu={() => onMenu(i)}
-              className={`${GRID} h-10 rounded-lg text-[13.5px] tabular-nums ${
+              className={`${GRID} group h-11 rounded-lg text-[14px] tabular-nums ${
                 selected === i.path ? 'bg-accent-wash' : 'hover:bg-raise'
               }`}
             >
@@ -202,16 +179,16 @@ export default function SizeTree({
                 </button>
               </span>
               {bar(i.size, whole, colorOf(i))}
-              <span className="text-right">{formatBytes(i.length)}</span>
               <span className="text-right font-bold">{formatBytes(i.size)}</span>
               <span className="text-right text-muted">
                 {i.folder ? i.files.toLocaleString() : ''}
               </span>
-              <span className="text-right text-muted">
-                {i.folder ? i.folders.toLocaleString() : ''}
-              </span>
               <span className="text-right text-muted">{day(i.mtimeMs)}</span>
-              <span className="flex justify-end gap-1">
+              <span
+                className={`flex justify-end gap-1 transition-opacity group-hover:opacity-100 focus-within:opacity-100 ${
+                  selected === i.path ? '' : 'opacity-0'
+                }`}
+              >
                 <Button
                   size="sm"
                   icon={<OpenIcon />}
