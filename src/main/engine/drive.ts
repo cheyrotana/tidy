@@ -258,7 +258,12 @@ const MAX_FILES = 150_000
 /** Walk a drive or folder, all the way down, without entering programs, games or code. */
 export async function walkDrive(
   root: string,
-  opts: { files?: boolean; onProgress?: (seen: number, folder: string) => void } = {}
+  opts: {
+    files?: boolean
+    maxDepth?: number
+    until?: number
+    onProgress?: (seen: number, folder: string) => void
+  } = {}
 ): Promise<DriveMap> {
   const map: DriveMap = {
     root: path.resolve(root),
@@ -272,7 +277,8 @@ export async function walkDrive(
   let lastReport = 0
 
   const visit = async (dir: string, depth: number, inDump: boolean): Promise<void> => {
-    if (map.partial) return
+    if (opts.until && Date.now() > opts.until) map.partial = true
+    if (map.partial || depth > (opts.maxDepth ?? Infinity)) return
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null)
     if (!entries) return
     const parents: FolderNode[] = []
@@ -309,7 +315,7 @@ export async function walkDrive(
         await visit(full, depth + 1, inDump || isDump(e.name))
       } else if (e.isFile()) {
         seen++
-        if (seen > MAX_FILES) {
+        if (seen > MAX_FILES && opts.maxDepth === undefined) {
           map.partial = true
           return
         }

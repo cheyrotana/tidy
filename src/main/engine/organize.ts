@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { Category, FileInfo, Plan, WordList } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
+import { sameName, type Existing } from './existing'
 import { trainer, wordsOf, type Words } from './similar'
 import { cleanName, safeSegment } from './template'
 
@@ -237,11 +238,20 @@ const COMMON = new Set(
   )
 )
 
+const VAGUE = new Set(
+  'junk personal private application feedback study school university college plugin plugins random stuff important exercise lesson lessons program programs'.split(
+    ' '
+  )
+)
+
 const KHMER = /[\u1780-\u17ff]/
 
 const ENOUGH = 150
 const READS_LIKE = { score: 0.12, margin: 0.04 }
 const TAUGHT = 0.25
+
+export const allTypes = (mine: WordList[]): WordList[] => merged(mine, TYPES)
+export const PLAIN_FOLDERS = [...Object.values(BY_KIND), 'Coursework']
 
 export interface Taught {
   folder: string
@@ -390,9 +400,21 @@ export function organize(
   base: string,
   myTopics: WordList[],
   myTypes: WordList[],
-  taught: Taught[] = []
+  taught: Taught[] = [],
+  existing?: Existing
 ): Map<string, Plan> {
-  const subjects = merged(myTopics, SUBJECTS)
+  const known = merged(myTopics, SUBJECTS)
+  const knownNames = new Set(known.map((s) => sameName(s.name)))
+  const folderTopics = (existing?.topics ?? []).filter(
+    (t) =>
+      !knownNames.has(sameName(t.name)) &&
+      !t.name
+        .toLowerCase()
+        .split(/[^\p{L}\p{M}]+/u)
+        .every((w) => !w || COMMON.has(w) || VAGUE.has(w))
+  )
+  const fromFolder = new Set(folderTopics.map((t) => t.name))
+  const subjects = [...known, ...folderTopics]
   const types = merged(myTypes, TYPES)
   const typeWords = new Set(
     types.flatMap((t) => [t.name, ...t.keywords]).flatMap((w) => w.toLowerCase().split(/\s+/))
@@ -410,9 +432,13 @@ export function organize(
         type: null,
         unsure: false
       }
-    const [first, second] = best(subjects, doc).filter(
-      (m) => m.inName || (m.solid && !PICTURES.has(kind))
+    const matches = best(subjects, doc).filter((m) =>
+      fromFolder.has(m.name) ? m.inName : m.inName || (m.solid && !PICTURES.has(kind))
     )
+    const mine = matches.find((m) => fromFolder.has(m.name))
+    if (mine && !existing?.topicHome(matches[0].name))
+      matches.sort((a, b) => Number(b === mine) - Number(a === mine))
+    const [first, second] = matches
     const kinds = best(types, doc)
     const type = kinds.find((t) => t.inName) ?? (kinds[0]?.score >= 4 ? kinds[0] : null)
     const byText = !STANDALONE.has(type?.name.toLowerCase() ?? '') && first?.score >= 5
@@ -467,7 +493,11 @@ export function organize(
       plans.set(file.path, {
         kind: 'move',
         file,
-        to: path.join(base, ...names.map(safeSegment), file.name),
+        to: path.join(
+          existing?.topicHome(about) ?? path.join(base, safeSegment(about)),
+          ...names.slice(1).map(safeSegment),
+          file.name
+        ),
         ruleId: 'organize',
         ruleName: `${names.join(' · ')} (program files kept together)`
       })
@@ -500,10 +530,17 @@ export function organize(
             media ? String(new Date(file.mtimeMs).getFullYear()) : null
           ]
     const names = parts.filter((x): x is string => !!x)
+    const home =
+      subject || (type && !COURSE.has(type.toLowerCase())) ? existing?.place(subject, type) : null
+    const to = path.join(home ?? path.join(base, ...names.map(safeSegment)), file.name)
+    if (to.toLowerCase() === file.path.toLowerCase()) {
+      plans.set(file.path, { kind: 'none', file, reason: 'Already in the right folder' })
+      continue
+    }
     plans.set(file.path, {
       kind: 'move',
       file,
-      to: path.join(base, ...names.map(safeSegment), file.name),
+      to,
       ruleId: 'organize',
       ruleName:
         names.join(' · ') +

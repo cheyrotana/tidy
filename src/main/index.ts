@@ -103,6 +103,25 @@ function knownFolders(): KnownFolders {
   }
 }
 
+async function drives(): Promise<string[]> {
+  if (sandbox) return ['Drive D', 'Drive E'].map((d) => join(sandbox!, d))
+  if (process.platform !== 'win32') {
+    const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
+    const volumes = names.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+    return [knownFolders().documents, ...volumes.map((d) => join('/Volumes', d.name))]
+  }
+  const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => `${l}:\\`)
+  const there = await Promise.all(
+    letters.map((d) =>
+      stat(d).then(
+        () => true,
+        () => false
+      )
+    )
+  )
+  return letters.filter((_, i) => there[i])
+}
+
 function buildTrayMenu(tidy: Tidy): void {
   if (!tray) return
   const s = tidy.settings
@@ -195,24 +214,6 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     const failed = await shell.openPath(p)
     if (failed) throw new Error(failed)
   })
-  const drives = async (): Promise<string[]> => {
-    if (sandbox) return ['Drive D', 'Drive E'].map((d) => join(sandbox!, d))
-    if (process.platform !== 'win32') {
-      const names = await readdir('/Volumes', { withFileTypes: true }).catch(() => [])
-      const volumes = names.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
-      return [knownFolders().documents, ...volumes.map((d) => join('/Volumes', d.name))]
-    }
-    const letters = [...'CDEFGHIJKLMNOPQRSTUVWXYZ'].map((l) => `${l}:\\`)
-    const there = await Promise.all(
-      letters.map((d) =>
-        stat(d).then(
-          () => true,
-          () => false
-        )
-      )
-    )
-    return letters.filter((_, i) => there[i])
-  }
   handle(CHANNELS.drives, drives)
   handle(CHANNELS.driveSpace, async () => {
     const known = await Promise.all(
@@ -268,6 +269,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
         : process.platform === 'win32' && existsSync('D:\\')
           ? 'D:\\'
           : undefined,
+      drives,
       dataDir: sandbox ? join(sandbox, 'data') : app.getPath('userData'),
       trash: sandbox ? (p) => sandboxTrash(sandbox!, p) : (p) => shell.trashItem(p),
       notify: (title, body) => {

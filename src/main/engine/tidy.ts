@@ -40,8 +40,9 @@ import {
   stillEmpty
 } from './space'
 import { setOcr } from './ocr'
+import { existingFolders, type Existing } from './existing'
 import { learn, recall } from './learn'
-import { organize, type Doc } from './organize'
+import { allTypes, organize, PLAIN_FOLDERS, type Doc } from './organize'
 import { BIN, isMac } from './platform'
 import { wordsOf } from './similar'
 import { SearchIndex } from './search'
@@ -50,13 +51,16 @@ import { destinationFolder, type KnownFolders } from './template'
 import { FolderWatcher } from './watcher'
 
 const DAY = 24 * 60 * 60 * 1000
-const HOUR = 60 * 60 * 1000
+const MINUTE = 60 * 1000
+const HOUR = 60 * MINUTE
 const MB = 1024 * 1024
+const LOOK_FOR = 20_000
 
 export interface TidyDeps {
   known: KnownFolders
   dataDir: string
   sortTo?: string
+  drives?(): Promise<string[]>
   trash(filePath: string): Promise<void>
   notify(title: string, body: string): void
   /** Something the window shows has changed. */
@@ -125,6 +129,7 @@ export class Tidy {
   private sweepTimers: NodeJS.Timeout[] = []
   /** What each sorted drive looks like, for filing new files into its folders. */
   private drives = new Map<string, { index: DriveIndex; at: number }>()
+  private layouts = new Map<string, { index: DriveIndex; at: number }>()
   /** App save folder -> the watched folder it sits in. */
   private appParent = new Map<string, string>()
   readonly search: SearchIndex
@@ -294,6 +299,27 @@ export class Tidy {
     const index = indexDrive(map, this.settings.topics, this.settings.types)
     this.drives.set(key(root), { index, at: this.now() })
     return index
+  }
+
+  private async existing(maxAge: number): Promise<Existing> {
+    const { documents, desktop, pictures, videos, music } = this.deps.known
+    const drives = (await this.deps.drives?.()) ?? []
+    const roots = [this.sortTo(), ...drives, documents, desktop, pictures, videos, music]
+      .filter((r) => !unsafeFolder(r, this.deps.known))
+      .map((r) => path.resolve(r))
+    const types = allTypes(this.settings.types)
+    const until = Date.now() + LOOK_FOR
+    const indexes = await Promise.all(
+      [...new Map(roots.map((r) => [key(r), r])).values()].map(async (root) => {
+        const had = this.layouts.get(key(root))
+        if (had && this.now() - had.at < maxAge) return had.index
+        const map = await walkDrive(root, { files: false, maxDepth: 5, until })
+        const index = indexDrive(map, [], types)
+        this.layouts.set(key(root), { index, at: this.now() })
+        return index
+      })
+    )
+    return existingFolders(indexes, this.sortTo(), types, PLAIN_FOLDERS)
   }
 
   private async namesToSort(folder: string): Promise<string[]> {
@@ -472,7 +498,8 @@ export class Tidy {
       category: categoryOf(file.name, file.ext),
       date: new Date(file.mtimeMs)
     })
-    const to = path.join(folder, file.name)
+    const mine = (await this.existing(HOUR)).place(guess.topic, guess.type)
+    const to = path.join(mine ?? folder, file.name)
     if (key(to) === key(file.path)) return null
     const unsure = !!guess.topic && !guess.sure
     const label = [guess.topic, guess.type].filter(Boolean).join(' · ')
@@ -546,6 +573,7 @@ export class Tidy {
   private async organizeFolder(dir: string, names: string[]): Promise<Plan[]> {
     const plans: Plan[] = []
     const docs: Doc[] = []
+    const looking = this.existing(MINUTE)
     const read = async (name: string): Promise<void> => {
       const file = await this.infoFor(path.join(dir, name), dir)
       if (!file) return
@@ -583,7 +611,8 @@ export class Tidy {
     const taught = this.settings.learned
       .filter((l) => key(l.folder) !== key(dir))
       .map((l) => ({ folder: l.folder, words: l.text ?? [] }))
-    for (const plan of organize(docs, this.sortTo(), topics, types, taught).values())
+    const existing = await looking
+    for (const plan of organize(docs, this.sortTo(), topics, types, taught, existing).values())
       plans.push(
         categoryOf(plan.file.name, plan.file.ext) === 'images' ? plan : await this.renamed(plan)
       )
