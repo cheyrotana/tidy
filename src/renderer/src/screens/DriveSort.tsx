@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import type { ActivityEntry, DriveProgress, DriveScan, Plan } from '../../../shared/types'
 import type { Screen } from '../../../shared/ipc'
 import { FileTile } from '../components/FileTile'
@@ -46,6 +46,12 @@ function under(root: string, p: string): string {
 }
 const dirOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
 
+type Stage =
+  | { at: 'start' }
+  | { at: 'looking'; progress: DriveProgress }
+  | { at: 'choosing' | 'sorting'; scan: DriveScan }
+  | { at: 'sorted' | 'undoing'; scan: DriveScan; done: ActivityEntry[] }
+
 export default function DriveSort({
   go,
   onWorking
@@ -53,43 +59,37 @@ export default function DriveSort({
   go: (s: Screen) => void
   onWorking: (working: boolean) => void
 }): React.JSX.Element {
-  const [scan, setScan] = useState<DriveScan | null>(null)
-  const [busy, setBusy] = useState<DriveProgress | null>(null)
+  const [stage, setStage] = useState<Stage>({ at: 'start' })
+  const scan = 'scan' in stage ? stage.scan : null
+  const done = 'done' in stage ? stage.done : null
+  const filing = stage.at === 'sorting'
   const [error, setError] = useState<string | null>(null)
   const [off, setOff] = useState<Set<string>>(new Set())
   const [status] = useLive(() => window.api.status())
   const autoSort = !!status?.autoSort
   const [wantWatch, setWatch] = useState(true)
   const watch = autoSort && wantWatch
-  const [filing, setFiling] = useState(false)
-  const [done, setDone] = useState<ActivityEntry[] | null>(null)
   const [showSkipped, setShowSkipped] = useState(false)
-  const [undoing, setUndoing] = useState(false)
   const { sorting, sort } = useSorting('belt')
   const batch = done?.find((d) => d.batch)?.batch
-  const working = !!(scan || busy)
+  const working = stage.at !== 'start'
   useLayoutEffect(() => {
     onWorking(working)
     return () => onWorking(false)
   }, [working, onWorking])
 
-  useEffect(() => window.api.onDriveProgress((p) => setBusy(p)), [])
-
   const start = async (): Promise<void> => {
     const root = await window.api.pickFolder()
     if (!root) return
     setError(null)
-    setScan(null)
-    setDone(null)
-    setUndoing(false)
     setOff(new Set())
-    setBusy({ stage: 'looking', count: 0 })
+    const looking = (progress: DriveProgress): void => setStage({ at: 'looking', progress })
+    looking({ stage: 'looking', count: 0 })
     try {
-      setScan(await window.api.scanDrive(root))
+      setStage({ at: 'choosing', scan: await window.api.scanDrive(root, looking) })
     } catch (e) {
       setError(errorText(e))
-    } finally {
-      setBusy(null)
+      setStage({ at: 'start' })
     }
   }
 
@@ -115,9 +115,9 @@ export default function DriveSort({
 
   const file = async (): Promise<void> => {
     if (!scan) return
-    setFiling(true)
+    setStage({ at: 'sorting', scan })
     try {
-      setDone(await sort(chosen))
+      setStage({ at: 'sorted', scan, done: await sort(chosen) })
       if (watch) {
         const s = await window.api.getSettings()
         const have = new Set(s.folders.map((f) => f.path.toLowerCase()))
@@ -128,8 +128,7 @@ export default function DriveSort({
       }
     } catch (e) {
       setError(errorText(e))
-    } finally {
-      setFiling(false)
+      setStage((s) => (s.at === 'sorting' ? { at: 'choosing', scan } : s))
     }
   }
 
@@ -169,7 +168,7 @@ export default function DriveSort({
           {scan.files.toLocaleString()} files looked at · {chosen.length.toLocaleString()} to sort
         </PageHead>
       ) : (
-        !busy && (
+        stage.at === 'start' && (
           <Hero title="Sort a drive" line="Programs and code are left alone." art={<Blocks />}>
             <Button
               label="Choose a drive or folder…"
@@ -184,18 +183,18 @@ export default function DriveSort({
 
       {error && <Notice tone="bad">{error}</Notice>}
 
-      {busy && <Working busy={busy} />}
+      {stage.at === 'looking' && <Working busy={stage.progress} />}
 
-      {done && scan && undoing && batch && (
+      {done && scan && stage.at === 'undoing' && batch && (
         <PutBack
           entries={movedOf(done)}
           binned={binnedOf(done)}
-          undo={() => window.api.undoBatch(batch)}
+          undo={(onProgress) => window.api.undoBatch(batch, onProgress)}
           root={scan.root}
           corner={home}
         />
       )}
-      {done && scan && !undoing && (
+      {done && scan && stage.at === 'sorted' && (
         <SortedTree
           kind={failed ? 'error' : 'done'}
           title={failed ? `${files(failed)} stuck` : `${files(done.length)} sorted`}
@@ -207,7 +206,7 @@ export default function DriveSort({
                   label={`Put back this sort: ${files(movedOf(done).length)}`}
                   size="sm"
                   icon={<LastSortIcon />}
-                  onClick={() => setUndoing(true)}
+                  onClick={() => setStage({ at: 'undoing', scan, done })}
                 />
               )}
               {home}
@@ -290,7 +289,7 @@ export default function DriveSort({
               )
             }
           >
-            <Button label="Cancel" icon={<XIcon />} onClick={() => setScan(null)} />
+            <Button label="Cancel" icon={<XIcon />} onClick={() => setStage({ at: 'start' })} />
             <Button
               label={`Sort ${files(chosen.length)}`}
               variant="primary"

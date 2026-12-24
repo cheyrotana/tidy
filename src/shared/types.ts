@@ -212,6 +212,10 @@ export interface FileInfo {
   mtimeMs: number
   /** The watched folder the file is in. */
   folder: string
+  /** When it was made. Unknown for a made-up file. */
+  bornMs?: number
+  /** Only in the cloud: reading it would download it. */
+  online?: boolean
 }
 
 export type Plan =
@@ -223,6 +227,8 @@ export type Plan =
       ruleName: string
       subject?: string | null
       type?: string | null
+      /** The subject is a best guess, so it waits for a yes. */
+      unsure?: boolean
     }
   | { kind: 'trash'; file: FileInfo; ruleId: string; ruleName: string; reason: string }
   | { kind: 'none'; file: FileInfo; reason: string; ruleId?: string; ruleName?: string }
@@ -255,6 +261,8 @@ export interface Undone {
 export interface InboxItem {
   plan: Plan
   addedAt: number
+  /** A new file, or one that got old enough for a rule. */
+  origin: 'new' | 'age'
 }
 
 export interface Status {
@@ -303,17 +311,19 @@ export interface TidyApi {
   activity(limit?: number): Promise<ActivityEntry[]>
   undo(entryId: string): Promise<ActivityEntry>
   /** Undo everything filed together: one press of File, or a whole drive clean-up. */
-  undoBatch(batch: string): Promise<Undone>
-  undoAll(): Promise<Undone>
+  undoBatch(batch: string, onProgress?: (done: number) => void): Promise<Undone>
+  undoAll(onProgress?: (done: number) => void): Promise<Undone>
   /** Move a file Tidy filed into another folder, and remember files like it go there. */
   refile(entryId: string, folder: string): Promise<ActivityEntry>
-  preview(folder?: string, into?: string): Promise<Plan[]>
+  preview(folder?: string, into?: string, onProgress?: (p: DriveProgress) => void): Promise<Plan[]>
   /** Carry out these plans (as returned by preview or inbox). */
-  apply(plans: Plan[]): Promise<ActivityEntry[]>
+  apply(plans: Plan[], onProgress?: (done: number) => void): Promise<ActivityEntry[]>
   /** The folders Tidy has filed into, most used first. */
   shelves(): Promise<Shelf[]>
   inbox(): Promise<InboxItem[]>
   dismissInbox(paths: string[]): Promise<void>
+  /** Files the user chose to leave where they are. */
+  leftAlone(): Promise<string[]>
   /**
    * Which rule would handle a file with this name, without touching anything.
    * Pass `rules` to test unsaved edits.
@@ -351,11 +361,11 @@ export interface TidyApi {
   search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
   openFile(path: string): Promise<void>
   /** Find space to free in the watched folders (root null) or in a drive or folder. */
-  scanSpace(root: string | null): Promise<SpaceScan>
+  scanSpace(root: string | null, onProgress?: (p: DriveProgress) => void): Promise<SpaceScan>
   /** Send empty folders to the Recycle Bin (each checked again first). Returns how many went. */
   removeFolders(paths: string[]): Promise<number>
   /** Look through a whole drive (or big folder) and say where everything would go. */
-  scanDrive(root: string): Promise<DriveScan>
+  scanDrive(root: string, onProgress?: (p: DriveProgress) => void): Promise<DriveScan>
   /** Opens a folder, or shows a file selected in its folder. */
   showInFolder(path: string): Promise<void>
   /** The user's standard folders ({downloads}, {pictures}, …) and every template token. */
@@ -374,10 +384,5 @@ export interface TidyApi {
   onChange(listener: () => void): () => void
   /** The tray menu asks for a screen ("Tidy now…" opens the preview). */
   onNavigate(listener: (screen: string) => void): () => void
-  onDriveProgress(listener: (p: DriveProgress) => void): () => void
   onSizeProgress(listener: (p: SizeProgress) => void): () => void
-  /** How far the latest `preview` is. */
-  onPreviewProgress(listener: (p: DriveProgress) => void): () => void
-  /** How many files of the running `apply` or undo are finished. */
-  onSortProgress(listener: (done: number) => void): () => void
 }

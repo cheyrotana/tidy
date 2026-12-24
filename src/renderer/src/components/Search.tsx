@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SearchHit } from '../../../shared/types'
-import { errorText, formatBytes, isMac, timeAgo } from '../lib'
+import { errorText, formatBytes, isMac, SHOW, timeAgo } from '../lib'
 import { FileTile } from './FileTile'
 import Scene from './Scene'
 import { OpenIcon, SearchIcon } from './icons'
@@ -107,7 +107,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
                 <Button
                   size="sm"
                   icon={<OpenIcon />}
-                  label="Show in folder"
+                  label={SHOW}
                   onClick={() => void window.api.showInFolder(h.path)}
                 />
               </span>

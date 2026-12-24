@@ -3,6 +3,7 @@ import path from 'node:path'
 import type { SearchHit } from '../../shared/types'
 import { canRead, readText } from './content'
 import { walkDrive } from './drive'
+import { onlineOnly } from './platform'
 
 interface Entry {
   path: string
@@ -19,9 +20,6 @@ const REST_SHARE = 2
 const REST_MS = 50
 const MAX_REST_MS = 1000
 
-const onlineOnly = (st: { size: number; blocks: number }): boolean =>
-  st.blocks === 0 && st.size > 4096
-
 const fold = (s: string): string =>
   s
     .toLowerCase()
@@ -35,6 +33,7 @@ export class SearchIndex {
   private file: string
   private saveTimer: NodeJS.Timeout | null = null
   private dirty = false
+  private saving: Promise<void> = Promise.resolve()
   building = false
 
   constructor(dataDir: string) {
@@ -172,13 +171,20 @@ export class SearchIndex {
     this.saveTimer = setTimeout(
       () => {
         this.saveTimer = null
-        void this.flush()
+        this.flush().catch((e) => console.error('Could not save the search list', e))
       },
       this.building ? 60_000 : 2000
     )
   }
 
-  async flush(): Promise<void> {
+  // One after another: two saves at once would share one temp file.
+  flush(): Promise<void> {
+    const write = (): Promise<void> => this.write()
+    this.saving = this.saving.then(write, write)
+    return this.saving
+  }
+
+  private async write(): Promise<void> {
     if (this.saveTimer) {
       clearTimeout(this.saveTimer)
       this.saveTimer = null

@@ -15,6 +15,8 @@ const CLOUD: [RegExp, string][] = [
   [/^(google drive|my drive|googledrive-.+)$/i, 'Google Drive'],
   [/^(icloud ?drive|mobile documents)$/i, 'iCloud Drive']
 ]
+// Where a Mac keeps them: ~/Library/CloudStorage/OneDrive-Personal.
+const MAC_CLOUD = /\/library\/cloudstorage\/([^/-]+)/i
 const DEPTH = 3
 const LOOK_IN = 400
 const PROJECTS = 40
@@ -242,7 +244,8 @@ export async function effectsOf(
   const named = CLOUD.find(
     ([re, name]) => !(records && name === 'OneDrive') && parts.some((p) => re.test(p))
   )
-  const cloud = synced?.name ?? named?.[1]
+  const onMac = MAC_CLOUD.exec(target.replaceAll('\\', '/'))?.[1]
+  const cloud = synced?.name ?? named?.[1] ?? (onMac === 'GoogleDrive' ? 'Google Drive' : onMac)
   if (cloud) out.push(`Also deleted from ${cloud} on your other devices`)
   if (folder && sortedInto.some((s) => inside(target, s))) out.push('Tidy sorts files here')
   return out

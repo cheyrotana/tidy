@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { KnownFolders } from './template'
+import { inPackage } from './drive'
 import { isDrive } from './platform'
 import { unsafeFolder } from './tidy'
 
@@ -15,9 +16,9 @@ const MAC_SYSTEM = [
   /^\/users\/[^/]+\/\.trash(\/|$)/,
   /^\/users\/[^/]+\/library\/(mobile documents|cloudstorage)(\/[^/]+)?$/,
   /^\/volumes\/[^/]+\/(\.[^/]+|system|library|applications|private|usr|bin|sbin|users|backups\.backupdb)(\/|$)/,
-  // One library or app that a Mac shows as a single file: a part of it is not for deleting.
-  /\.(photoslibrary|musiclibrary|tvlibrary)(\/|$)/,
-  /\.(app|bundle|framework|plugin|kext)\//
+  /\.(photoslibrary|musiclibrary|tvlibrary)$/,
+  // A part of what a Mac shows as a single file is not for deleting.
+  inPackage
 ]
 
 const holds = (outer: string, inner: string): boolean =>

@@ -1,14 +1,6 @@
 import type { TidyApi } from './types'
 
-type Invokable = Exclude<
-  keyof TidyApi,
-  | 'onChange'
-  | 'onNavigate'
-  | 'onDriveProgress'
-  | 'onSizeProgress'
-  | 'onPreviewProgress'
-  | 'onSortProgress'
->
+type Invokable = Exclude<keyof TidyApi, 'onChange' | 'onNavigate' | 'onSizeProgress'>
 
 export const CHANNELS: Record<Invokable, string> = {
   getSettings: 'tidy:get-settings',
@@ -24,6 +16,7 @@ export const CHANNELS: Record<Invokable, string> = {
   inbox: 'tidy:inbox',
   shelves: 'tidy:shelves',
   dismissInbox: 'tidy:dismiss-inbox',
+  leftAlone: 'tidy:left-alone',
   testRule: 'tidy:test-rule',
   pickFolder: 'tidy:pick-folder',
   drives: 'tidy:drives',
@@ -59,10 +52,8 @@ export const CHANNELS: Record<Invokable, string> = {
 export const EVENTS = {
   changed: 'tidy:changed',
   navigate: 'tidy:navigate',
-  driveProgress: 'tidy:drive-progress',
   sizeProgress: 'tidy:size-progress',
-  previewProgress: 'tidy:preview-progress',
-  sortProgress: 'tidy:sort-progress'
+  jobProgress: 'tidy:job-progress'
 } as const
 
 export type Screen =

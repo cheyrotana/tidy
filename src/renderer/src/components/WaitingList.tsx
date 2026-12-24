@@ -1,5 +1,6 @@
 import { useLayoutEffect, useState } from 'react'
 import type { Plan } from '../../../shared/types'
+import { BUILT_IN } from '../../../shared/planIds'
 import {
   baseName,
   BIN,
@@ -8,7 +9,6 @@ import {
   folderOf,
   formatBytes,
   joinPath,
-  leftAlone,
   pathParts,
   useKnown
 } from '../lib'
@@ -63,7 +63,6 @@ export default function WaitingList({
   const leave = (): Promise<void> =>
     run(async () => {
       const paths = chosen.map((p) => p.file.path)
-      paths.forEach((p) => leftAlone.add(p))
       await window.api.dismissInbox(paths)
     })
   const elsewhere = (p: Plan): Promise<void> =>
@@ -77,7 +76,7 @@ export default function WaitingList({
           kind: 'move',
           file,
           to: joinPath(folder, file.name),
-          ruleId: 'chosen',
+          ruleId: BUILT_IN.chosen,
           ruleName: 'Where you put it'
         }
       }))

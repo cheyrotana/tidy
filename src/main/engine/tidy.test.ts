@@ -502,7 +502,8 @@ describe('sorting only when asked', () => {
     })
     put(known.downloads, 'Quantum Algorithms Report.pdf')
     const back = put(known.downloads, 'Quantum Computing Lab 2.pdf')
-    await tidy.store.keep(back)
+    const { birthtimeMs } = await fs.stat(back)
+    tidy.store.wentBack({ id: 'x', at: 1, kind: 'moved', from: back, size: 1 }, birthtimeMs)
     const into = path.join(root, 'anywhere')
     const plans = await tidy.preview(undefined, undefined, into)
     expect(plans.map((p) => p.kind === 'move' && path.relative(into, p.to))).toEqual([

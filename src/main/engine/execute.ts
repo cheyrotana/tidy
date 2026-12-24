@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { createReadStream, promises as fs } from 'original-fs'
 import path from 'node:path'
-import { BIN } from './platform'
+import { BIN, isFinderNote } from './platform'
 import type { ActivityEntry, Plan, Settings } from '../../shared/types'
 import { splitName } from '../../shared/classify'
 
@@ -204,7 +204,9 @@ export class Executor {
 // Undoing the only file Tidy put in "PDFs/2026-12" should not leave an empty folder behind.
 async function removeIfEmpty(folder: string): Promise<boolean> {
   try {
-    if ((await fs.readdir(folder)).length > 0) return false
+    const left = await fs.readdir(folder)
+    if (!left.every(isFinderNote)) return false
+    for (const name of left) await fs.unlink(path.join(folder, name))
     await fs.rmdir(folder)
     return true
   } catch (e) {

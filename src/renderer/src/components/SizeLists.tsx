@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { SizeItem, SizeReport, Suggestion } from '../../../shared/types'
-import { BIN, folderOf, formatBytes } from '../lib'
+import { BIN, folderOf, formatBytes, SHOW } from '../lib'
 import { colorOf, effectOf, REASONS, share, type Sort, sorted } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
 import { AlertIcon, DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
@@ -80,7 +80,7 @@ export function Biggest({
               <Button
                 size="sm"
                 icon={<OpenIcon />}
-                label="Show in folder"
+                label={SHOW}
                 onClick={() => void window.api.showInFolder(i.path)}
               />
               <Button
@@ -297,7 +297,7 @@ export function Suggestions({
                             <Button
                               size="sm"
                               icon={<OpenIcon />}
-                              label="Show in folder"
+                              label={SHOW}
                               onClick={() => void window.api.showInFolder(s.path)}
                             />
                           }

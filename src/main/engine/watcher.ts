@@ -45,6 +45,11 @@ export async function notReady(filePath: string): Promise<string | null> {
   return null
 }
 
+const reason = (e: NodeJS.ErrnoException): string => {
+  if (e.code === 'ENOENT') return 'Folder not found'
+  return e.code === 'EPERM' || e.code === 'EACCES' ? 'Tidy may not open it' : e.message
+}
+
 const stamp = (st: Stats): string => `${st.mtimeMs}:${st.size}`
 
 /**
@@ -80,6 +85,7 @@ export class FolderWatcher {
   }
 
   private open(folder: string): void {
+    let opened: FSWatcher | null = null
     try {
       const w = watch(folder, { persistent: false }, (_event, name) => {
         if (name) this.touch(path.join(folder, name.toString()), folder)
@@ -90,6 +96,7 @@ export class FolderWatcher {
         this.onProblem(folder, e.message)
         this.scheduleRetry()
       })
+      opened = w
       this.watchers.set(folder, w)
       this.remember(folder)
       // macOS can miss files that arrive just as watching starts, so look once more.
@@ -99,10 +106,10 @@ export class FolderWatcher {
         }, 500).unref()
       this.onProblem(folder, null)
     } catch (e) {
-      this.onProblem(
-        folder,
-        (e as NodeJS.ErrnoException).code === 'ENOENT' ? 'Folder not found' : (e as Error).message
-      )
+      // Half open is not watching: without this it would never be tried again.
+      opened?.close()
+      this.watchers.delete(folder)
+      this.onProblem(folder, reason(e as NodeJS.ErrnoException))
       this.scheduleRetry()
     }
   }
@@ -139,6 +146,7 @@ export class FolderWatcher {
 
   private touch(filePath: string, folder: string): void {
     clearTimeout(this.timers.get(filePath))
+    const before = fs.stat(filePath).then(stamp, () => null)
     this.timers.set(
       filePath,
       setTimeout(async () => {
@@ -146,6 +154,8 @@ export class FolderWatcher {
         const st = await fs.stat(filePath).catch(() => null)
         if (!st) this.seen.delete(filePath)
         if (!st || this.seen.get(filePath) === stamp(st)) return
+        // A Mac says nothing while a big file is still being copied in, so compare it ourselves.
+        if ((await before) !== stamp(st)) return this.touch(filePath, folder)
         const why = await notReady(filePath)
         if (why === null) {
           this.seen.set(filePath, stamp(st))

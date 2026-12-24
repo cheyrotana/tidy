@@ -1,5 +1,6 @@
 import path from 'node:path'
 import type { Category, FileInfo, Plan, WordList } from '../../shared/types'
+import { BUILT_IN } from '../../shared/planIds'
 import { categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
 import { sameName, type Existing } from './existing'
@@ -535,7 +536,7 @@ export function organize(
           ...names.slice(1).map(safeSegment),
           file.name
         ),
-        ruleId: 'organize',
+        ruleId: BUILT_IN.organize,
         ruleName: `${names.join(' · ')} (program files kept together)`
       })
       continue
@@ -546,7 +547,7 @@ export function organize(
         kind: 'move',
         file,
         to: path.join(lesson.label, file.name),
-        ruleId: 'learned',
+        ruleId: BUILT_IN.learned,
         ruleName: `Reads like files you put in ${path.basename(lesson.label)}`
       })
       continue
@@ -582,7 +583,7 @@ export function organize(
       to,
       subject,
       type,
-      ruleId: 'organize',
+      ruleId: BUILT_IN.organize,
       ruleName:
         names.join(' · ') +
         (alike.has(file.path)

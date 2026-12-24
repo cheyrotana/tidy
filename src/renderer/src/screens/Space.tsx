@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useState } from 'react'
+import { useLayoutEffect, useMemo, useState } from 'react'
 import type { DriveProgress, FileInfo, Plan, SpaceScan } from '../../../shared/types'
 import { FileTile, FolderGlyph } from '../components/FileTile'
 import {
@@ -25,7 +25,9 @@ import {
 } from '../components/ui'
 import TabTiles from '../components/TabTiles'
 import Sizes from './Sizes'
-import { baseName, errorText, files, folderOf, formatBytes, BIN, joinPath } from '../lib'
+import { baseName, errorText, files, folderOf, formatBytes, BIN, joinPath, SHOW } from '../lib'
+import { whileMoving } from '../useSorting'
+import { BUILT_IN } from '../../../shared/planIds'
 
 const SHOWN = 8
 const dirName = (p: string): string => p.split(/[\\/]/).slice(-2, -1)[0] ?? p
@@ -59,15 +61,13 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
     return () => onWorking(false)
   }, [looking, onWorking])
 
-  useEffect(() => window.api.onDriveProgress((p) => setBusy(p)), [])
-
   const look = async (root: string | null): Promise<void> => {
     setError(null)
     setResult(null)
     setUndone(null)
     setBusy({ stage: 'looking', count: 0 })
     try {
-      const s = await window.api.scanSpace(root)
+      const s = await window.api.scanSpace(root, setBusy)
       setScan(s)
       setOn(
         new Set([
@@ -119,7 +119,7 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
         ...toBin.map((file): Plan => ({
           kind: 'trash',
           file,
-          ruleId: 'space',
+          ruleId: BUILT_IN.space,
           ruleName: 'Free up space',
           reason: 'Freed up space'
         })),
@@ -127,12 +127,14 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
           kind: 'move',
           file: f,
           to: joinPath(to, f.name),
-          ruleId: 'space',
+          ruleId: BUILT_IN.space,
           ruleName: 'Older versions'
         }))
       ]
-      const done = plans.length ? await window.api.apply(plans) : []
-      const gone = folders.length ? await window.api.removeFolders(folders) : 0
+      const { done, gone } = await whileMoving(async () => ({
+        done: plans.length ? await window.api.apply(plans) : [],
+        gone: folders.length ? await window.api.removeFolders(folders) : 0
+      }))
       const failed = done.filter((d) => d.kind === 'failed').length
       setResult({
         freed: done.filter((d) => d.kind === 'trashed').reduce((n, d) => n + d.size, 0),
@@ -269,8 +271,7 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
                 size="sm"
                 icon={<LastSortIcon />}
                 onClick={() =>
-                  void window.api
-                    .undoBatch(result.batch!)
+                  void whileMoving(() => window.api.undoBatch(result.batch!))
                     .then((r) => setUndone(r.undone))
                     .catch((e) => setError(errorText(e)))
                 }
@@ -322,7 +323,7 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
                       <Button
                         size="sm"
                         icon={<OpenIcon />}
-                        label="Show in folder"
+                        label={SHOW}
                         onClick={() => void window.api.showInFolder(i.path)}
                       />
                     }

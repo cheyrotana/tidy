@@ -4,6 +4,8 @@ import type { DriveSkip, FileInfo, Plan, WordList } from '../../shared/types'
 import { CATEGORY_LABELS, categoryOf } from '../../shared/classify'
 import { canRead, classify, nameHas, readText } from './content'
 import { fileInfo } from './plan'
+import { isFinderNote, onlineOnly } from './platform'
+import { BUILT_IN } from '../../shared/planIds'
 
 /**
  * Sorting a whole drive (or any big folder) into the folders that already exist on it.
@@ -97,14 +99,17 @@ const NEVER = new Set([
   'games'
 ])
 
+/** Files that Finder shows as one, but which are folders on the disk. */
+const MAC_PACKAGES =
+  'app|bundle|framework|plugin|kext|appex|xpc|prefpane|saver|component|vst|vst3|photoslibrary|aplibrary|musiclibrary|tvlibrary|imovielibrary|fcpbundle|fcpproject|theater|band|logicx|garageband|rtfd|pages|numbers|key|epub|download|pkg|mpkg|sparsebundle|backupbundle|workflow|action|scptd|xcodeproj|xcworkspace|xcarchive|playground|dsym|oo3|ooutline|graffle|scriv|pvm|vmwarevm|utm'
+const PACKAGE = new RegExp(`\\.(${MAC_PACKAGES})$`, 'i')
+export const inPackage = new RegExp(`\\.(${MAC_PACKAGES})/`, 'i')
+
 /** Why a folder must be left as it is, or null if Tidy may sort inside it. */
 export function keepTogether(name: string, entries: string[]): DriveSkip['why'] | null {
   const n = name.toLowerCase()
-  // On a Mac an app is a folder: moving a file out of it breaks it.
-  if (
-    /\.(app|bundle|framework|plugin|kext|photoslibrary|musiclibrary|tvlibrary|xcodeproj)$/.test(n)
-  )
-    return 'app'
+  // Moving a file out of a Mac app, a Pages document or a film library breaks it.
+  if (PACKAGE.test(n)) return 'app'
   if (NEVER.has(n)) return n === 'node_modules' ? 'code' : 'app'
   // App data and caches: programs keep their own files there.
   if (/appdata|(^|[ _-])cache$|^localcache$|^\.?config$/.test(n)) return 'app'
@@ -314,6 +319,7 @@ export async function walkDrive(
         map.folders.push(node)
         await visit(full, depth + 1, inDump || isDump(e.name))
       } else if (e.isFile()) {
+        if (isFinderNote(e.name)) continue
         seen++
         if (seen > MAX_FILES && opts.maxDepth === undefined) {
           map.partial = true
@@ -324,7 +330,10 @@ export async function walkDrive(
           const st = await fs.stat(full).catch(() => null)
           if (!st) continue
           mtime = st.mtimeMs
-          map.files.push(fileInfo(full, dir, st.size, mtime))
+          map.files.push({
+            ...fileInfo(full, dir, st.size, mtime, st.birthtimeMs),
+            ...(onlineOnly(st) && { online: true })
+          })
         }
         const kind = categoryOf(e.name, path.extname(e.name).slice(1).toLowerCase())
         const personal = kind !== 'other' && kind !== 'code' && kind !== 'fonts'
@@ -528,17 +537,22 @@ export async function planOnDrive(
   }
   let folder: string | null = null
   let label = ''
+  let subject: string | null = null
+  let type: string | null = null
   // A topic learned from a folder name must be clear; the user's own topics may be a best guess.
   if (guess.topic && (guess.sure || (loose && index.mine.has(norm(guess.topic))))) {
     const home = index.homes.get(norm(guess.topic)) ?? path.join(index.root, guess.topic)
     folder = guess.type
       ? (childNamed(index, home, guess.type) ?? path.join(home, guess.type))
       : home
-    label = [guess.topic, guess.type].filter(Boolean).join(' · ')
+    subject = guess.topic
+    type = guess.type
+    label = [subject, type].filter(Boolean).join(' · ')
   } else if (guess.type && loose) {
     // Organised folders only give up a file when its topic is clear, never by type alone.
     folder = typeHome(index, guess.type)
-    label = guess.type
+    type = guess.type
+    label = type
   } else if (loose) {
     // Nothing about what it is: by kind, into a folder of that name if the drive has one.
     const kind = categoryOf(file.name, file.ext)
@@ -555,12 +569,15 @@ export async function planOnDrive(
   if (!folder) return null
   const to = path.join(folder, file.name)
   if (to.toLowerCase() === file.path.toLowerCase()) return null
-  const unsure = !!guess.topic && !guess.sure && label.startsWith(guess.topic)
+  const unsure = !!subject && !guess.sure
   return {
     kind: 'move',
     file,
     to,
-    ruleId: 'drive',
+    subject,
+    type,
+    unsure,
+    ruleId: BUILT_IN.drive,
     ruleName: label + (unsure ? ' (best guess)' : '')
   }
 }
@@ -645,7 +662,7 @@ export async function planDrive(
         kind: 'move',
         file: f,
         to: path.join(home, path.relative(from, f.path)),
-        ruleId: 'gather',
+        ruleId: BUILT_IN.gather,
         ruleName: `Gathered into ${path.basename(home)}`
       })
     } else {

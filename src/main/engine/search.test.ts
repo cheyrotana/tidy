@@ -19,6 +19,12 @@ beforeAll(() => {
 afterAll(() => rmSync(D, { recursive: true, force: true }))
 
 describe('search', () => {
+  it('can be saved twice at once', async () => {
+    const index = new SearchIndex(path.join(D, 'twice'))
+    await Promise.all([index.flush(), index.flush(), index.flush()])
+    expect(await fs.readdir(path.join(D, 'twice'))).toEqual(['search.json'])
+  })
+
   it('finds files by what is inside them, and by name', async () => {
     const index = new SearchIndex(path.join(D, 'data'))
     await index.build([path.join(D, 'files')])
@@ -43,6 +49,7 @@ describe('search', () => {
     expect(index.search('blockchain')).toEqual([])
     await index.add(file)
     expect(index.search('blockchain')).toHaveLength(1)
+    await index.flush()
   })
 
   it('follows files Tidy moves, and is kept between runs', async () => {

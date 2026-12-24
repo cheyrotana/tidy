@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Screen } from '../../../shared/ipc'
 import type { ActivityEntry, DriveProgress, Plan } from '../../../shared/types'
+import { BUILT_IN } from '../../../shared/planIds'
 import {
   CheckIcon,
   FolderIcon,
@@ -71,7 +72,7 @@ export default function Review({
       kind: 'move',
       file: p.file,
       to,
-      ruleId: 'chosen',
+      ruleId: BUILT_IN.chosen,
       ruleName: 'Where you put it'
     }
     setPlans(plans.map((x) => (x.file.path === p.file.path ? next : x)))
@@ -89,7 +90,6 @@ export default function Review({
   const [result, setResult] = useState<ActivityEntry[] | null>(null)
   const [undoing, setUndoing] = useState(false)
   const [reading, setReading] = useState<DriveProgress | null>(null)
-  useEffect(() => window.api.onPreviewProgress(setReading), [])
   const { sorting, sort } = useSorting('pile')
   const [error, setError] = useState<string | null>(null)
 
@@ -121,21 +121,23 @@ export default function Review({
   }
   const target = kind === 'preview' ? into : ''
   const load = useCallback(
-    () => window.api.preview(folder, target || undefined).then(show),
+    () => window.api.preview(folder, target || undefined, setReading).then(show),
     [folder, target, show]
   )
 
   useEffect(() => {
     let alive = true
     const run = (): void =>
-      void window.api.preview(folder, target || undefined).then(
-        (next) => alive && show(next),
-        (e) => {
-          if (!alive) return
-          setError(errorText(e))
-          setPlans([])
-        }
-      )
+      void window.api
+        .preview(folder, target || undefined, (p) => alive && setReading(p))
+        .then(
+          (next) => alive && show(next),
+          (e) => {
+            if (!alive) return
+            setError(errorText(e))
+            setPlans([])
+          }
+        )
     run()
     return () => {
       alive = false
@@ -272,7 +274,7 @@ export default function Review({
         <PutBack
           entries={movedOf(result)}
           binned={binnedOf(result)}
-          undo={() => window.api.undoBatch(batch)}
+          undo={(onProgress) => window.api.undoBatch(batch, onProgress)}
           root={sortTo}
           corner={home}
         />

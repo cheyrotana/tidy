@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import type { SizeItem, SizeLevel } from '../../../shared/types'
-import { BIN, formatBytes } from '../lib'
+import { BIN, formatBytes, SHOW } from '../lib'
 import { colorOf, share, type Sort, sorted } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
 import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
@@ -192,7 +192,7 @@ export default function SizeTree({
                 <Button
                   size="sm"
                   icon={<OpenIcon />}
-                  label="Show in folder"
+                  label={SHOW}
                   onClick={() => void window.api.showInFolder(i.path)}
                 />
                 <Button

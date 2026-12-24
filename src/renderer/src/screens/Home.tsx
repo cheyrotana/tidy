@@ -28,7 +28,7 @@ import {
   files,
   folderOf,
   lastSorted,
-  leftAlone,
+  SHOW,
   timeAgo,
   useLive,
   BIN,
@@ -113,7 +113,7 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
           <Button
             size="sm"
             icon={<OpenIcon />}
-            label="Show in folder"
+            label={SHOW}
             onClick={() => void window.api.showInFolder(at)}
           />
           <Button
@@ -215,7 +215,10 @@ export default function Home({
   const [sorting, setSorting] = useState(false)
   const [held] = useLive(async () => (await window.api.inbox()).map((i) => i.plan))
   const [activity] = useLive(() => window.api.activity(40))
-  const waiting = plans?.filter((p) => p.kind !== 'none' && !leftAlone.has(p.file.path)) ?? []
+  const [left] = useLive(() => window.api.leftAlone())
+  const waiting = left
+    ? (plans?.filter((p) => p.kind !== 'none' && !left.includes(p.file.path)) ?? [])
+    : []
   const [lastSort] = useLive(lastSorted)
   const lastBatch = lastSort?.entries.length ?? 0
 

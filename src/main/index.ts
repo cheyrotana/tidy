@@ -12,8 +12,8 @@ import {
   shell,
   Tray
 } from 'electron'
-import { existsSync, statSync } from 'original-fs'
-import { readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
+import { existsSync, readFileSync, statSync } from 'original-fs'
+import { access, constants, readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
@@ -89,7 +89,11 @@ function createWindow(show = true): void {
   window.on('close', (e) => {
     if (!quitting) {
       e.preventDefault()
-      window?.hide()
+      // Hiding a full-screen window on a Mac leaves a black screen behind.
+      if (isMac && window?.isFullScreen()) {
+        window.once('leave-full-screen', () => window?.hide())
+        window.setFullScreen(false)
+      } else window?.hide()
     }
   })
   window.on('closed', () => (window = null))
@@ -163,7 +167,19 @@ async function macVolumes(): Promise<string[]> {
 
 /** Places to sort into. A Mac's own disk cannot be one, so there it is Documents. */
 async function drives(): Promise<string[]> {
-  if (!sandbox && isMac) return [knownFolders().documents, ...(await macVolumes())]
+  if (!sandbox && isMac) {
+    const volumes = await macVolumes()
+    // An opened .dmg is listed like a drive, but nothing can be put on it.
+    const writable = await Promise.all(
+      volumes.map((v) =>
+        access(v, constants.W_OK).then(
+          () => true,
+          () => false
+        )
+      )
+    )
+    return [knownFolders().documents, ...volumes.filter((_, i) => writable[i])]
+  }
   return disks()
 }
 
@@ -222,36 +238,45 @@ function buildTrayMenu(tidy: Tidy): void {
   )
 }
 
-function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
+function registerIpc(tidy: Tidy): void {
   const handle = <A extends unknown[]>(channel: string, fn: (...args: A) => unknown): void => {
     ipcMain.handle(channel, (_e, ...args) => fn(...(args as A)))
   }
+  type Report<P> = (progress: P) => void
+  const tracked = <P, A extends unknown[]>(
+    channel: string,
+    fn: (report: Report<P>, ...args: A) => unknown
+  ): void => {
+    ipcMain.handle(channel, (e, job: string, ...args) =>
+      fn(
+        (p) => {
+          if (!e.sender.isDestroyed()) e.sender.send(EVENTS.jobProgress, job, p)
+        },
+        ...(args as A)
+      )
+    )
+  }
   handle(CHANNELS.getSettings, () => tidy.settings)
-  handle(CHANNELS.saveSettings, async (next: Settings) => {
-    const saved = await tidy.saveSettings(next)
-    setupDone.value = true
-    return saved
-  })
+  handle(CHANNELS.saveSettings, (next: Settings) => tidy.saveSettings(next))
   handle(CHANNELS.status, () => tidy.status())
   handle(CHANNELS.activity, (limit?: number) => tidy.store.entries(limit ?? 200))
   handle(CHANNELS.undo, (id: string) => tidy.undo(id))
-  const moved = (done: number): void => window?.webContents.send(EVENTS.sortProgress, done)
-  handle(CHANNELS.undoBatch, (batch: string) => tidy.undoBatch(batch, moved))
-  handle(CHANNELS.undoAll, () => tidy.undoAll(moved))
+  tracked(CHANNELS.undoBatch, (report: Report<number>, batch: string) =>
+    tidy.undoBatch(batch, report)
+  )
+  tracked(CHANNELS.undoAll, (report: Report<number>) => tidy.undoAll(report))
   handle(CHANNELS.refile, (id: string, folder: string) => tidy.refile(id, folder))
-  let previews = 0
-  handle(CHANNELS.preview, (folder?: string, into?: string) => {
+  tracked(CHANNELS.preview, (report: Report<DriveProgress>, folder?: string, into?: string) => {
     for (const p of [folder, into]) if (p) demoOnly(p)
-    const mine = ++previews
-    const progress = (p: DriveProgress): void => {
-      if (mine === previews) window?.webContents.send(EVENTS.previewProgress, p)
-    }
-    return tidy.preview(folder, progress, into)
+    return tidy.preview(folder, report, into)
   })
-  handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans, false, moved))
+  tracked(CHANNELS.apply, (report: Report<number>, plans: Plan[]) =>
+    tidy.apply(plans, false, report)
+  )
   handle(CHANNELS.inbox, () => tidy.inbox())
   handle(CHANNELS.shelves, () => tidy.shelves())
   handle(CHANNELS.dismissInbox, (paths: string[]) => tidy.dismiss(paths))
+  handle(CHANNELS.leftAlone, () => tidy.leftAlone())
   handle(
     CHANNELS.testRule,
     (name: string, folder: string, sizeMB: number, ageDays: number, rules?: Rule[]) =>
@@ -266,14 +291,13 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
       throw new Error('The demo only opens its own folders')
     }
   }
-  const progress = (p: DriveProgress): void => window?.webContents.send(EVENTS.driveProgress, p)
-  handle(CHANNELS.scanDrive, (root: string) => {
+  tracked(CHANNELS.scanDrive, (report: Report<DriveProgress>, root: string) => {
     demoOnly(root)
-    return tidy.scanDrive(root, progress)
+    return tidy.scanDrive(root, report)
   })
-  handle(CHANNELS.scanSpace, (root: string | null) => {
+  tracked(CHANNELS.scanSpace, (report: Report<DriveProgress>, root: string | null) => {
     if (root) demoOnly(root)
-    return tidy.scanSpace(root, progress)
+    return tidy.scanSpace(root, report)
   })
   handle(CHANNELS.removeFolders, (paths: string[]) => tidy.removeFolders(paths))
   handle(CHANNELS.search, (query: string) => tidy.find(query))
@@ -379,7 +403,10 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
         let chosen: 'delete' | null = null
         Menu.buildFromTemplate([
           { label: 'Open', click: () => void shell.openPath(p) },
-          { label: 'Show in folder', click: () => shell.showItemInFolder(p) },
+          {
+            label: isMac ? 'Show in Finder' : 'Show in folder',
+            click: () => shell.showItemInFolder(p)
+          },
           { label: 'Copy path', click: () => clipboard.writeText(p) },
           { type: 'separator' },
           {
@@ -429,7 +456,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   handle(CHANNELS.applyUpdate, applyUpdate)
   handle(CHANNELS.usualFolders, usualFolders)
   handle(CHANNELS.countKinds, countKinds)
-  handle(CHANNELS.setupDone, () => setupDone.value)
+  handle(CHANNELS.setupDone, () => tidy.isSetUp)
 }
 
 if (sandbox) app.setPath('userData', join(sandbox, 'data'))
@@ -472,11 +499,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
       }
     })
 
-    // Nothing is touched until the user has seen the welcome screen once.
-    const setupDone = { value: !tidy.store.firstRun }
-    if (!setupDone.value) tidy.store.settings = { ...tidy.store.settings, paused: true }
-
-    registerIpc(tidy, setupDone)
+    registerIpc(tidy)
     tidy.start()
     watchForUpdates(() => {
       window?.webContents.send(EVENTS.changed)
@@ -485,14 +508,19 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
 
     globalShortcut.register('CommandOrControl+Alt+F', () => showWindow('search'))
 
-    tray = new Tray(nativeImage.createFromPath(trayIcon))
+    // The picture is 32 pixels, and a Mac's menu bar has room for 16 points.
+    tray = new Tray(
+      isMac
+        ? nativeImage.createFromBuffer(readFileSync(trayIcon), { scaleFactor: 2 })
+        : nativeImage.createFromPath(trayIcon)
+    )
     tray.on('click', () => showWindow())
     buildTrayMenu(tidy)
 
     const atLogin =
       process.argv.includes('--hidden') ||
       (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin)
-    const hidden = atLogin && setupDone.value
+    const hidden = atLogin && tidy.isSetUp
     createWindow(!hidden)
     if (!hidden) void offerNativeVersion()
     if (window) void capture(window, tidy)

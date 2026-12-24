@@ -18,6 +18,7 @@ import type {
   Status
 } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
+import { BUILT_IN, isBuiltIn } from '../../shared/planIds'
 import { Executor } from './execute'
 import { builtInSkip, fileInfo, planFile } from './plan'
 import { betterName, canRead, classify, readText, unclearName } from './content'
@@ -56,6 +57,7 @@ const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const MB = 1024 * 1024
 const LOOK_FOR = 20_000
+const SAVE_EVERY = 200
 
 export interface TidyDeps {
   known: KnownFolders
@@ -112,6 +114,24 @@ function isDir(p: string): boolean {
   }
 }
 
+const listsOf = (s: Settings): string => JSON.stringify([s.topics, s.types])
+
+/** Everything that decides where a file goes. */
+const sortingOf = (s: Settings): string =>
+  JSON.stringify([
+    s.rules,
+    s.topics,
+    s.types,
+    s.learned,
+    s.folders,
+    s.contentSort,
+    s.contentFolder,
+    s.sortTo,
+    s.betterNames,
+    s.readScans,
+    s.skipShortcuts
+  ])
+
 function startOfDay(now: number): number {
   const d = new Date(now)
   d.setHours(0, 0, 0, 0)
@@ -140,7 +160,9 @@ export class Tidy {
   /** Files Tidy itself just put somewhere: their watcher events are ignored. */
   private placed = new Map<string, number>()
   private working = new Set<string>()
-  private applying = new Set<Promise<ActivityEntry[]>>()
+  /** Moves run one after another, so sorting and putting back never touch the same files. */
+  private turn: Promise<unknown> = Promise.resolve()
+  private replans = 0
   private notes: string[] = []
   private noteTimer: NodeJS.Timeout | null = null
   private sweepTimers: NodeJS.Timeout[] = []
@@ -149,7 +171,7 @@ export class Tidy {
   private layouts = new Map<string, { index: DriveIndex; at: number }>()
   /** App save folder -> the watched folder it sits in. */
   private appParent = new Map<string, string>()
-  private waiting = false
+  private ready: boolean
   readonly search: SearchIndex
 
   constructor(
@@ -157,6 +179,8 @@ export class Tidy {
     private readonly now: () => number = Date.now
   ) {
     this.store = new Store(deps.dataDir, deps.known)
+    this.ready = !this.store.firstRun
+    for (const item of this.store.waiting) this.inboxItems.set(key(item.plan.file.path), item)
     this.search = new SearchIndex(deps.dataDir)
     this.executor = new Executor(
       { trash: deps.trash, now, id: randomUUID },
@@ -176,14 +200,19 @@ export class Tidy {
     return this.store.settings
   }
 
+  /** False until the user has finished the welcome screen: nothing is touched before that. */
+  get isSetUp(): boolean {
+    return this.ready
+  }
+
   start(): void {
-    this.waiting = this.store.firstRun
-    // Before the welcome screen is done, Tidy must not sign itself up to start with Windows.
-    this.configure(!this.store.firstRun)
+    this.configure()
+    if (this.store.trouble) this.deps.notify('Tidy', this.store.trouble)
+    void this.dropMissing()
     // Rules with "older than N days" are checked a minute after start, then hourly.
     const sweep = (): void => void this.sweepAgeRules()
     const read = (): void => {
-      if (!this.waiting) void this.readForSearch()
+      if (this.ready) void this.readForSearch()
     }
     this.sweepTimers = [
       setTimeout(sweep, 60_000),
@@ -230,11 +259,17 @@ export class Tidy {
     this.watcher.close()
     this.sweepTimers.forEach(clearTimeout)
     if (this.noteTimer) clearTimeout(this.noteTimer)
-    await Promise.allSettled(this.applying)
+    await this.turn
     await Promise.all([this.store.flush(), this.search.flush()])
   }
 
-  private configure(registerLogin = true): void {
+  private inTurn<T>(job: () => Promise<T>): Promise<T> {
+    const mine = this.turn.then(job)
+    this.turn = mine.catch(() => {})
+    return mine
+  }
+
+  private configure(): void {
     const s = this.settings
     const folders = this.watchedFolders()
     setOcr(s.readScans)
@@ -250,7 +285,7 @@ export class Tidy {
     }
     const apps = [...this.appParent.keys()].map((k) => this.appPath(k))
     this.watcher.set(this.sorting() ? [...folders, ...apps] : [], s.settleSeconds * 1000)
-    if (registerLogin) this.deps.setRunAtLogin(s.runAtLogin)
+    if (this.ready) this.deps.setRunAtLogin(s.runAtLogin)
   }
 
   async saveSettings(next: Settings): Promise<Settings> {
@@ -265,7 +300,7 @@ export class Tidy {
     if (next.sortTo) this.checkTarget(next.sortTo)
     const ids = new Set<string>()
     const rules = next.rules.map((r) => {
-      const id = !r.id || ids.has(r.id) ? randomUUID() : r.id
+      const id = !r.id || ids.has(r.id) || isBuiltIn(r.id) ? randomUUID() : r.id
       ids.add(id)
       return { ...r, id, name: r.name.trim() || 'Untitled rule' }
     })
@@ -275,13 +310,19 @@ export class Tidy {
       rules,
       settleSeconds: Math.min(120, Math.max(1, Math.round(next.settleSeconds) || 3))
     }
+    const before = this.settings
     await this.store.saveSettings(settings)
-    if (this.waiting) {
-      this.waiting = false
+    if (listsOf(before) !== listsOf(settings)) {
+      this.drives.clear()
+      this.layouts.clear()
+    }
+    if (!this.ready) {
+      this.ready = true
       this.sweepTimers.push(setTimeout(() => void this.readForSearch(), 30_000))
     }
     this.configure()
-    this.replanInbox()
+    if (sortingOf(before) !== sortingOf(settings))
+      void this.replanInbox().catch((e) => console.error('Could not plan again', e))
     this.deps.changed()
     return settings
   }
@@ -306,7 +347,7 @@ export class Tidy {
   }
 
   private sorting(): boolean {
-    return this.settings.autoSort && !this.settings.paused
+    return this.ready && this.settings.autoSort && !this.settings.paused
   }
 
   private watchedFolders(): string[] {
@@ -319,7 +360,7 @@ export class Tidy {
     rules?: Rule[],
     includeKept = false
   ): Plan {
-    if (!includeKept && this.store.isKept(file.path))
+    if (!includeKept && this.store.isKept(file))
       return { kind: 'none', file, reason: 'You moved this back, so Tidy leaves it' }
     return planFile(
       file,
@@ -334,9 +375,11 @@ export class Tidy {
   private async driveIndex(root: string): Promise<DriveIndex> {
     const had = this.drives.get(key(root))
     if (had && this.now() - had.at < HOUR) return had.index
+    const { topics, types } = this.settings
     const map = await walkDrive(root, { files: false })
-    const index = indexDrive(map, this.settings.topics, this.settings.types)
-    this.drives.set(key(root), { index, at: this.now() })
+    const index = indexDrive(map, topics, types)
+    if (topics === this.settings.topics && types === this.settings.types)
+      this.drives.set(key(root), { index, at: this.now() })
     return index
   }
 
@@ -351,7 +394,8 @@ export class Tidy {
     const roots = [into, ...((await this.mayLookAround()) ? around : [])]
       .filter((r) => !unsafeFolder(r, this.deps.known))
       .map((r) => path.resolve(r))
-    const types = allTypes(this.settings.types)
+    const own = this.settings.types
+    const types = allTypes(own)
     const until = Date.now() + LOOK_FOR
     const seen = new Map<string, number>()
     const indexes = await Promise.all(
@@ -371,7 +415,7 @@ export class Tidy {
           }
         })
         const index = indexDrive(map, [], types)
-        this.layouts.set(key(root), { index, at: this.now() })
+        if (own === this.settings.types) this.layouts.set(key(root), { index, at: this.now() })
         return index
       })
     )
@@ -408,7 +452,7 @@ export class Tidy {
       map,
       index,
       this.settings.types,
-      (f) => this.store.isKept(f.path) || builtInSkip(f, this.settings) !== null,
+      (f) => this.store.isKept(f) || builtInSkip(f, this.settings) !== null,
       (count, total) => progress({ stage: 'reading', count, total })
     )
     for (let i = 0; i < plans.length; i++) plans[i] = await this.renamed(plans[i])
@@ -447,7 +491,7 @@ export class Tidy {
         onProgress: (count, folder) => progress({ stage: 'looking', count, folder })
       })
       for (const f of map.files) {
-        if (rootByFile.has(f.path) || this.store.isKept(f.path) || builtInSkip(f, this.settings))
+        if (rootByFile.has(f.path) || this.store.isKept(f) || builtInSkip(f, this.settings))
           continue
         files.push(f)
         rootByFile.set(f.path, r)
@@ -470,8 +514,11 @@ export class Tidy {
     }
   }
 
-  /** Empty folders to the Recycle Bin, each checked again first. */
-  async remove(target: string, size: number): Promise<void> {
+  remove(target: string, size: number): Promise<void> {
+    return this.inTurn(() => this.bin(target, size))
+  }
+
+  private async bin(target: string, size: number): Promise<void> {
     try {
       await this.deps.trash(target)
     } catch {
@@ -484,7 +531,12 @@ export class Tidy {
     this.deps.changed()
   }
 
-  async removeFolders(paths: string[]): Promise<number> {
+  /** Empty folders to the Recycle Bin, each checked again first. */
+  removeFolders(paths: string[]): Promise<number> {
+    return this.inTurn(() => this.binEmpty(paths))
+  }
+
+  private async binEmpty(paths: string[]): Promise<number> {
     let gone = 0
     for (const p of paths) {
       const why = unsafeFolder(p, this.deps.known)
@@ -505,9 +557,7 @@ export class Tidy {
     const f = plan.file
     const dot = f.name.lastIndexOf('.')
     if (!unclearName(dot > 0 ? f.name.slice(0, dot) : f.name) || !canRead(f.ext)) return plan
-    const typeNames = new Set(this.settings.types.map((t) => t.name))
-    const type = plan.ruleName.split(' · ').find((p) => typeNames.has(p)) ?? null
-    const name = betterName(f.name, await readText(f.path, f.ext), type, f.mtimeMs)
+    const name = betterName(f.name, await readText(f.path, f.ext), plan.type ?? null, f.mtimeMs)
     if (!name || name === f.name) return plan
     return {
       ...plan,
@@ -517,23 +567,17 @@ export class Tidy {
   }
 
   /** Where a file goes by what it is about. Null when no topic or type fits. */
-  private async contentPlan(
-    file: FileInfo
-  ): Promise<{ plan: Plan; topic: string | null; unsure: boolean } | null> {
+  private async contentPlan(file: FileInfo): Promise<Plan | null> {
     const { contentSort, topics, types, contentFolder } = this.settings
-    const kept = this.store.isKept(file.path)
+    const kept = this.store.isKept(file)
     const known = recall(this.settings.learned, file.name)
     if (known && !kept && key(known.folder) !== key(file.folder)) {
       return {
-        plan: {
-          kind: 'move',
-          file,
-          to: path.join(known.folder, file.name),
-          ruleId: 'learned',
-          ruleName: `Like files you put in ${path.basename(known.folder)}`
-        },
-        topic: null,
-        unsure: false
+        kind: 'move',
+        file,
+        to: path.join(known.folder, file.name),
+        ruleId: BUILT_IN.learned,
+        ruleName: `Like files you put in ${path.basename(known.folder)}`
       }
     }
     // A folder on a sorted drive: new files go into that drive's own folders, or stay.
@@ -542,15 +586,13 @@ export class Tidy {
     )?.drive
     if (drive) {
       if (kept || builtInSkip(file, this.settings)) return null
-      const plan = await planOnDrive(file, await this.driveIndex(drive), types)
-      if (!plan)
-        return {
-          plan: { kind: 'none', file, reason: 'Nothing on the drive fits it' },
-          topic: null,
-          unsure: false
+      return (
+        (await planOnDrive(file, await this.driveIndex(drive), types)) ?? {
+          kind: 'none',
+          file,
+          reason: 'Nothing on the drive fits it'
         }
-      const unsure = /best guess/.test(plan.kind === 'move' ? plan.ruleName : '')
-      return { plan, topic: plan.kind === 'move' ? plan.ruleName.split(' · ')[0] : null, unsure }
+      )
     }
     if (!contentSort || (!topics.length && !types.length)) return null
     if (kept || builtInSkip(file, this.settings)) return null
@@ -573,16 +615,21 @@ export class Tidy {
     const unsure = !!guess.topic && !guess.sure
     const label = [guess.topic, guess.type].filter(Boolean).join(' · ')
     return {
-      topic: guess.topic,
+      kind: 'move',
+      file,
+      to,
+      subject: guess.topic,
+      type: guess.type,
       unsure,
-      plan: {
-        kind: 'move',
-        file,
-        to,
-        ruleId: 'content',
-        ruleName: `${label}${unsure ? ' (best guess)' : ''}`
-      }
+      ruleId: BUILT_IN.content,
+      ruleName: `${label}${unsure ? ' (best guess)' : ''}`
     }
+  }
+
+  /** What the file is about comes first; the rules handle everything else. */
+  private async decide(file: FileInfo, origin: InboxItem['origin']): Promise<Plan> {
+    const byContent = origin === 'age' ? null : await this.contentPlan(file)
+    return this.renamed(byContent ?? this.plan(file, origin === 'age'))
   }
 
   private async infoFor(
@@ -591,7 +638,7 @@ export class Tidy {
   ): Promise<Parameters<typeof planFile>[0] | null> {
     const st = await fs.stat(filePath).catch(() => null)
     if (!st?.isFile()) return null
-    return fileInfo(filePath, folder, st.size, st.mtimeMs)
+    return fileInfo(filePath, folder, st.size, st.mtimeMs, st.birthtimeMs)
   }
 
   // A new or changed file in a watched folder.
@@ -599,21 +646,21 @@ export class Tidy {
     if (!this.sorting()) return
     const k = key(filePath)
     const placedAt = this.placed.get(k)
-    if (placedAt && this.now() - placedAt < 60_000) return
+    if (placedAt && this.now() - placedAt < this.placedFor()) return
     if (this.working.has(k)) return
     // A file in Telegram Desktop is filed as if it had landed in the Downloads it sits in.
     const file = await this.infoFor(filePath, this.appParent.get(key(folder)) ?? folder)
     if (!file) return
-    // What the file is about comes first; the rules handle everything else.
-    const byContent = await this.contentPlan(file)
-    const plan = await this.renamed(byContent?.plan ?? this.plan(file))
+    const plan = await this.decide(file, 'new')
     if (plan.kind === 'none') return
+    const unsure = plan.kind === 'move' && plan.unsure
     // Unsure of the subject: wait for a yes with the best guess, even in auto mode.
-    if (this.settings.mode === 'ask' || byContent?.unsure) {
-      this.inboxItems.set(k, { plan, addedAt: this.now() })
+    if (this.settings.mode === 'ask' || unsure) {
+      this.inboxItems.set(k, { plan, addedAt: this.now(), origin: 'new' })
+      this.saveInbox()
       this.note(
-        byContent?.unsure
-          ? `${file.name}: is it ${byContent.topic}? Check it in Tidy`
+        unsure
+          ? `${file.name}: is it ${plan.subject}? Check it in Tidy`
           : `${file.name} is waiting in the inbox`
       )
       this.deps.changed()
@@ -632,7 +679,8 @@ export class Tidy {
     if (!plans.length) return
     if (this.settings.mode === 'ask') {
       for (const plan of plans)
-        this.inboxItems.set(key(plan.file.path), { plan, addedAt: this.now() })
+        this.inboxItems.set(key(plan.file.path), { plan, addedAt: this.now(), origin: 'age' })
+      this.saveInbox()
       this.deps.changed()
     } else {
       await this.apply(plans, true)
@@ -643,7 +691,8 @@ export class Tidy {
     dir: string,
     names: string[],
     progress: (p: DriveProgress) => void,
-    into = this.sortTo()
+    into = this.sortTo(),
+    skipKept = false
   ): Promise<Plan[]> {
     const plans: Plan[] = []
     const docs: Doc[] = []
@@ -670,7 +719,7 @@ export class Tidy {
           kind: 'move',
           file,
           to: path.join(known.folder, file.name),
-          ruleId: 'learned',
+          ruleId: BUILT_IN.learned,
           ruleName: `Like files you put in ${path.basename(known.folder)}`
         })
         return
@@ -683,7 +732,7 @@ export class Tidy {
     }
     const queue = (
       await Promise.all(names.map((name) => this.infoFor(path.join(dir, name), dir)))
-    ).filter((f) => f !== null)
+    ).filter((f) => f !== null && !(skipKept && this.store.isKept(f))) as FileInfo[]
     const step = counter(queue.length, progress)
     await Promise.all(
       Array.from({ length: 4 }, async () => {
@@ -710,7 +759,11 @@ export class Tidy {
     const texts = new Map(docs.map((d) => [d.file.path, d.text]))
     const plain = plainWords(allTypes(this.settings.types))
     return plans.map((plan) => {
-      if (plan.kind !== 'move' || !['organize', 'learned'].includes(plan.ruleId)) return plan
+      if (
+        plan.kind !== 'move' ||
+        ![BUILT_IN.organize, BUILT_IN.learned].some((id) => id === plan.ruleId)
+      )
+        return plan
       const { name, ext, path: from, mtimeMs } = plan.file
       const about = {
         kind: categoryOf(name, ext),
@@ -737,8 +790,7 @@ export class Tidy {
     const plans: Plan[] = []
     for (const { dir } of this.waitingIn()) {
       const names = await fs.readdir(dir).catch(() => [] as string[])
-      const free = names.filter((n) => !this.store.isKept(path.join(dir, n)))
-      plans.push(...(await this.organizeFolder(dir, free, progress, into)))
+      plans.push(...(await this.organizeFolder(dir, names, progress, into, true)))
     }
     return plans.filter((p) => p.kind !== 'move' || key(p.to) !== key(p.file.path))
   }
@@ -758,8 +810,7 @@ export class Tidy {
     }
     const step = counter(found.length, progress)
     for (const file of found) {
-      const byContent = onlyAge ? null : await this.contentPlan(file)
-      plans.push(await this.renamed(byContent?.plan ?? this.plan(file, onlyAge)))
+      plans.push(await this.decide(file, onlyAge ? 'age' : 'new'))
       step()
     }
     return plans
@@ -783,18 +834,12 @@ export class Tidy {
     )
   }
 
-  async apply(
+  apply(
     plans: Plan[],
     automatic = false,
     onProgress?: (done: number) => void
   ): Promise<ActivityEntry[]> {
-    const job = this.carryOut(plans, automatic, onProgress)
-    this.applying.add(job)
-    try {
-      return await job
-    } finally {
-      this.applying.delete(job)
-    }
+    return this.inTurn(() => this.carryOut(plans, automatic, onProgress))
   }
 
   private async carryOut(
@@ -804,6 +849,7 @@ export class Tidy {
   ): Promise<ActivityEntry[]> {
     const done: ActivityEntry[] = []
     const batch = randomUUID()
+    let wasWaiting = false
     for (const [i, plan] of plans.entries()) {
       const k = key(plan.file.path)
       if (this.working.has(k)) continue
@@ -816,8 +862,8 @@ export class Tidy {
         if (entry.kind === 'moved' && entry.to) this.search.moved(entry.from, entry.to)
         if (entry.kind === 'trashed' || entry.kind === 'duplicate') this.search.forget(entry.from)
         // New folders on a drive: learn its layout again next time.
-        if (plan.ruleId === 'drive' || plan.ruleId === 'gather') this.drives.clear()
-        this.inboxItems.delete(k)
+        if (plan.ruleId === BUILT_IN.drive || plan.ruleId === BUILT_IN.gather) this.drives.clear()
+        if (this.inboxItems.delete(k)) wasWaiting = true
         done.push(entry)
       } finally {
         this.working.delete(k)
@@ -825,10 +871,11 @@ export class Tidy {
       }
     }
     await this.store.add(done)
+    if (wasWaiting) this.saveInbox()
     const chosen = plans.filter(
       (p) =>
         p.kind === 'move' &&
-        p.ruleId === 'chosen' &&
+        p.ruleId === BUILT_IN.chosen &&
         done.some((d) => d.from === p.file.path && d.kind === 'moved')
     )
     if (chosen.length) {
@@ -849,14 +896,25 @@ export class Tidy {
     return done
   }
 
-  async undo(id: string): Promise<ActivityEntry> {
-    const entry = this.store.entry(id)
-    if (!entry) throw new Error('That activity is no longer in the log.')
+  undo(id: string): Promise<ActivityEntry> {
+    return this.inTurn(() => this.undoOne(id))
+  }
+
+  private async putBack(entry: ActivityEntry): Promise<ActivityEntry> {
+    const { to } = entry
     const undone = await this.executor.undo(entry)
     this.placed.set(key(undone.from), this.now())
-    if (entry.to) this.search.moved(entry.to, undone.from)
-    await this.store.keep(undone.from)
-    await this.store.replace(undone)
+    if (to) this.search.moved(to, undone.from)
+    const st = await fs.stat(undone.from).catch(() => null)
+    this.store.wentBack(undone, st?.birthtimeMs)
+    return undone
+  }
+
+  private async undoOne(id: string): Promise<ActivityEntry> {
+    const entry = this.store.entry(id)
+    if (!entry) throw new Error('That activity is no longer in the log.')
+    const undone = await this.putBack(entry)
+    await this.store.saveActivity()
     this.deps.changed()
     return undone
   }
@@ -874,7 +932,7 @@ export class Tidy {
         kind: 'move',
         file,
         to: path.join(folder, file.name),
-        ruleId: 'chosen',
+        ruleId: BUILT_IN.chosen,
         ruleName: 'Where you put it'
       }
     ])
@@ -884,18 +942,20 @@ export class Tidy {
 
   /** Undo everything filed together, newest first. Files moved since then are skipped. */
   undoBatch(batch: string, onProgress?: (done: number) => void): Promise<Undone> {
-    return this.undoEntries(
-      this.undoable().filter((e) => e.batch === batch),
-      onProgress
+    return this.inTurn(() =>
+      this.undoEntries(
+        this.undoable().filter((e) => e.batch === batch),
+        onProgress
+      )
     )
   }
 
   undoAll(onProgress?: (done: number) => void): Promise<Undone> {
-    return this.undoEntries(this.undoable(), onProgress)
+    return this.inTurn(() => this.undoEntries(this.undoable(), onProgress))
   }
 
   private undoable(): ActivityEntry[] {
-    return this.store.entries(MAX_LOG).filter((e) => e.kind === 'moved' && !e.undoneAt)
+    return this.store.entries(Infinity).filter((e) => e.kind === 'moved' && !e.undoneAt)
   }
 
   private async undoEntries(
@@ -906,17 +966,14 @@ export class Tidy {
     let failed = 0
     for (const entry of entries) {
       try {
-        const undone = await this.executor.undo(entry)
-        this.placed.set(key(undone.from), this.now())
-        if (entry.to) this.search.moved(entry.to, undone.from)
-        await this.store.keep(undone.from)
-        await this.store.replace(undone)
-        back.push(undone)
+        back.push(await this.putBack(entry))
+        if (back.length % SAVE_EVERY === 0) await this.store.saveActivity()
       } catch {
         failed++
       }
       onProgress?.(back.length + failed)
     }
+    if (back.length) await this.store.saveActivity()
     // A folder made for one file can be empty only once the files after it are back too.
     for (const e of back) if (e.made) await this.executor.clearEmpty(e)
     this.deps.changed()
@@ -928,7 +985,7 @@ export class Tidy {
   /** The folders Tidy has filed into. Date folders ("Screenshots/2026-12") count as their parent. */
   async shelves(): Promise<Shelf[]> {
     const map = new Map<string, Shelf>()
-    for (const e of this.store.entries(MAX_LOG)) {
+    for (const e of this.store.entries(Infinity)) {
       if (e.kind !== 'moved' || !e.to || e.undoneAt) continue
       const folder = shelfOf(e.to)
       const k = key(folder)
@@ -952,17 +1009,62 @@ export class Tidy {
   }
 
   dismiss(paths: string[]): void {
-    for (const p of paths) this.inboxItems.delete(key(p))
+    const files: FileInfo[] = []
+    for (const p of paths) {
+      const item = this.inboxItems.get(key(p))
+      if (!item) continue
+      files.push(item.plan.file)
+      this.inboxItems.delete(key(p))
+    }
+    this.store.leave(files).catch((e) => console.error('Could not save what was left', e))
+    this.saveInbox()
+    this.deps.changed()
+  }
+
+  /** Files the user chose to leave, as long as the same files are still there. */
+  async leftAlone(): Promise<string[]> {
+    const here = await Promise.all(
+      this.store.leftAlone().map(async ({ path: p, born }) => {
+        const st = await fs.stat(p).catch(() => null)
+        return st && (born === undefined || born === st.birthtimeMs) ? p : null
+      })
+    )
+    return here.filter((p) => p !== null)
+  }
+
+  private saveInbox(): void {
+    void this.store
+      .setWaiting([...this.inboxItems.values()])
+      .catch((e) => console.error('Could not save the waiting files', e))
+  }
+
+  /** Files that went away while Tidy was closed no longer wait. */
+  private async dropMissing(): Promise<void> {
+    let gone = false
+    for (const [k, { plan }] of [...this.inboxItems])
+      if (!(await this.infoFor(plan.file.path, plan.file.folder)))
+        gone = this.inboxItems.delete(k) || gone
+    if (!gone) return
+    this.saveInbox()
     this.deps.changed()
   }
 
   // After rules change, inbox items are planned again; ones that no longer move are dropped.
-  private replanInbox(): void {
-    for (const [k, item] of this.inboxItems) {
-      const plan = this.plan(item.plan.file)
-      if (plan.kind === 'none') this.inboxItems.delete(k)
+  private async replanInbox(): Promise<void> {
+    const mine = ++this.replans
+    if (!this.inboxItems.size) return
+    for (const [k, item] of [...this.inboxItems]) {
+      const { file } = item.plan
+      const now = await this.infoFor(file.path, file.folder)
+      const plan = now && (await this.decide(now, item.origin))
+      if (mine !== this.replans) return
+      // Sorted or left alone in the meantime.
+      if (this.inboxItems.get(k) !== item) continue
+      if (!plan || plan.kind === 'none') this.inboxItems.delete(k)
       else this.inboxItems.set(k, { ...item, plan })
     }
+    this.saveInbox()
+    this.deps.changed()
   }
 
   testRule(
@@ -988,7 +1090,7 @@ export class Tidy {
     const tally = (since: number): Status['today'] => {
       let files = 0
       let duplicateBytes = 0
-      for (const e of this.store.entries(5000)) {
+      for (const e of this.store.entries(Infinity)) {
         if (e.at < since) break
         if (e.kind === 'failed' || e.undoneAt) continue
         files++
@@ -1028,13 +1130,17 @@ export class Tidy {
     }, 4000)
   }
 
+  /** Longer than the watcher waits, or Tidy would take its own move for a new file. */
+  private placedFor(): number {
+    return MINUTE + this.settings.settleSeconds * 1000
+  }
+
   private prunePlaced(): void {
-    const cutoff = this.now() - 60_000
+    const cutoff = this.now() - this.placedFor()
     for (const [k, at] of this.placed) if (at < cutoff) this.placed.delete(k)
   }
 }
 
-const MAX_LOG = 5000
 const DATE_FOLDER =
   /^(\d{4}(-\d{2}){0,2}|\d{2}|january|february|march|april|may|june|july|august|september|october|november|december)$/i
 

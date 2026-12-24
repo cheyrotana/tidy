@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ActivityEntry } from '../../../shared/types'
-import { files, inside, pathParts, useKnown } from '../lib'
+import { files, inside, pathParts, SHOW, useKnown } from '../lib'
 import { sortedTree, type SortedFolder } from '../sortedTree'
 import { FileTile, FolderGlyph } from './FileTile'
 import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
@@ -19,7 +19,7 @@ function Show({ path }: { path: string }): React.JSX.Element {
       <Button
         size="sm"
         icon={<OpenIcon />}
-        label="Show in folder"
+        label={SHOW}
         onClick={() => void window.api.showInFolder(path)}
       />
     </span>

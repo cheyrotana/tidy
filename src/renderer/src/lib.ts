@@ -25,6 +25,7 @@ const EVERYTHING = 100_000
 
 export const isMac = navigator.userAgent.includes('Mac')
 export const BIN = isMac ? 'Trash' : 'Recycle Bin'
+export const SHOW = isMac ? 'Show in Finder' : 'Show in folder'
 export const CTRL = isMac ? '⌘' : 'Ctrl+'
 
 export const joinPath = (folder: string, name: string): string => {
@@ -81,7 +82,7 @@ export const baseName = (p: string): string => p.split(sepRe).pop() ?? p
 /** Files to put back, and the way to do it. */
 export interface GoingBack {
   entries: ActivityEntry[]
-  undo: () => Promise<Undone>
+  undo: (onProgress: (done: number) => void) => Promise<Undone>
   /** Exact copies sorted along with them, which stay in the Recycle Bin. */
   binned?: number
 }
@@ -93,7 +94,7 @@ export const binnedOf = (entries: ActivityEntry[]): number =>
 
 export const allSorted = async (): Promise<GoingBack> => ({
   entries: movedOf(await window.api.activity(EVERYTHING)),
-  undo: () => window.api.undoAll()
+  undo: (onProgress) => window.api.undoAll(onProgress)
 })
 
 export async function lastSorted(): Promise<GoingBack | null> {
@@ -106,7 +107,7 @@ export async function lastSorted(): Promise<GoingBack | null> {
     return {
       entries: movedOf(same),
       binned: binnedOf(same),
-      undo: () => window.api.undoBatch(batch)
+      undo: (onProgress) => window.api.undoBatch(batch, onProgress)
     }
   }
   const undo = async (): Promise<Undone> => ({
@@ -205,5 +206,3 @@ export const samePath = (a: string, b: string): boolean =>
 
 /** "14 files", "1 file". */
 export const files = (n: number): string => `${n} file${n === 1 ? '' : 's'}`
-
-export const leftAlone = new Set<string>()

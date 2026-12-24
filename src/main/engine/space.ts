@@ -4,6 +4,7 @@ import type { FileInfo, SpaceScan } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
 import { APP_SAVE_FOLDERS, type DriveMap, isDump } from './drive'
 import { hashFile } from './execute'
+import { isFinderNote } from './platform'
 
 const DAY = 24 * 60 * 60 * 1000
 const MB = 1024 * 1024
@@ -29,7 +30,7 @@ export async function findDuplicates(
 ): Promise<SpaceScan['duplicates']> {
   const bySize = new Map<number, FileInfo[]>()
   for (const f of files) {
-    if (f.size < 1) continue
+    if (f.size < 1 || f.online) continue
     bySize.set(f.size, [...(bySize.get(f.size) ?? []), f])
   }
   const candidates = [...bySize.values()].filter((g) => g.length > 1)
@@ -108,6 +109,7 @@ export async function stillEmpty(dir: string): Promise<boolean> {
   const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null)
   if (!entries) return false
   for (const e of entries) {
+    if (e.isFile() && isFinderNote(e.name)) continue
     if (!e.isDirectory()) return false
     if (!(await stillEmpty(path.join(dir, e.name)))) return false
   }

@@ -24,7 +24,7 @@ const wayTo = (from: Screen, to: Screen): Way => {
 }
 
 export default function App(): React.JSX.Element | null {
-  const [setupDone, setSetupDone] = useState<boolean | null>(null)
+  const [setupDone] = useLive(() => window.api.setupDone())
   const [screen, setScreen] = useState<Screen>('home')
   const [shown, setShown] = useState<{ screen: Screen; way: Way }>({ screen, way: 'down' })
   if (shown.screen !== screen) setShown({ screen, way: wayTo(shown.screen, screen) })
@@ -76,7 +76,6 @@ export default function App(): React.JSX.Element | null {
   const [status] = useLive(() => window.api.status())
 
   useEffect(() => {
-    void window.api.setupDone().then(setSetupDone)
     return window.api.onNavigate((s) => (s === 'search' ? setSearching(true) : go(s as Screen)))
   }, [go])
 
@@ -85,7 +84,6 @@ export default function App(): React.JSX.Element | null {
     return (
       <Welcome
         onDone={() => {
-          setSetupDone(true)
           if (!guideSeen()) setGuide(true)
         }}
       />

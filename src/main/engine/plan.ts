@@ -117,8 +117,17 @@ export function fileInfo(
   filePath: string,
   folder: string,
   size: number,
-  mtimeMs: number
+  mtimeMs: number,
+  bornMs?: number
 ): FileInfo {
   const name = path.basename(filePath)
-  return { path: filePath, name, ext: splitName(name).ext, size, mtimeMs, folder }
+  return {
+    path: filePath,
+    name,
+    ext: splitName(name).ext,
+    size,
+    mtimeMs,
+    folder,
+    ...(bornMs !== undefined && { bornMs })
+  }
 }
