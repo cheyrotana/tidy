@@ -47,6 +47,19 @@ describe('search', () => {
     await index.flush()
   }, 20_000)
 
+  it('finds a file the system never told it about, and keeps watching between reads', async () => {
+    const folder = path.join(D, 'missed')
+    mkdirSync(folder)
+    const index = open(path.join(D, 'data-missed'))
+    await index.build([folder])
+    const inner = index as unknown as { watchers: { close: () => void }[] }
+    const [watcher] = inner.watchers
+    watcher.close()
+    writeFileSync(path.join(folder, 'late.txt'), 'about the windmill')
+    await vi.waitFor(() => expect(index.search('windmill')).toHaveLength(1), 5000)
+    expect(inner.watchers).toEqual([watcher])
+  }, 10_000)
+
   it('can be saved twice at once', async () => {
     const index = open(path.join(D, 'twice'))
     await Promise.all([index.flush(), index.flush(), index.flush()])
