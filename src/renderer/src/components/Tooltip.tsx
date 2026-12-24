@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 
 const GAP = 7
 const EDGE = 8
+// The window's own buttons are drawn over the page here, so a tooltip would be hidden.
+const TITLE_BAR = 44
 
 export default function Tooltip(): React.JSX.Element | null {
   const [tip, setTip] = useState<{ text: string; at: DOMRect } | null>(null)
@@ -41,7 +43,7 @@ export default function Tooltip(): React.JSX.Element | null {
     const middle = tip.at.left + tip.at.width / 2 - width / 2
     const above = tip.at.top - height - GAP
     el.style.left = `${Math.max(EDGE, Math.min(middle, window.innerWidth - width - EDGE))}px`
-    el.style.top = `${above < EDGE ? tip.at.bottom + GAP : above}px`
+    el.style.top = `${above < TITLE_BAR ? tip.at.bottom + GAP : above}px`
   }, [tip])
 
   if (!tip) return null
