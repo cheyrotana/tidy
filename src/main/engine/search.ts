@@ -5,6 +5,7 @@ import { canRead, readText } from './content'
 import { keepTogether, walkDrive } from './drive'
 import { builtInSkip, fileInfo } from './plan'
 import { isDrive, onlineOnly } from './platform'
+import { wordsOf, type Example } from './similar'
 
 interface Entry {
   path: string
@@ -21,6 +22,10 @@ const KEPT_BEFORE = 1500
 // Past this, files are found by name only, or the list would fill the memory.
 const ALL_TEXT = 40_000_000
 const MAX_ENTRIES = 150_000
+const ENOUGH = 150
+const FEW = 3
+const PER_FOLDER = 6
+const MAX_FOLDERS = 300
 const SETTLE_MS = 3000
 const TOO_MANY = 500
 const REST_SHARE = 2
@@ -229,6 +234,28 @@ export class SearchIndex {
     } finally {
       this.building = false
     }
+  }
+
+  examples(homeOf: (folder: string) => string | null): Example[] {
+    const byHome = new Map<string, Entry[]>()
+    for (const e of this.entries.values()) {
+      if (e.text.length < ENOUGH) continue
+      const home = homeOf(path.dirname(e.path))
+      if (!home) continue
+      const list = byHome.get(home)
+      if (list) list.push(e)
+      else byHome.set(home, [e])
+    }
+    return [...byHome]
+      .filter(([, list]) => list.length >= FEW)
+      .sort((a, b) => b[1].length - a[1].length)
+      .slice(0, MAX_FOLDERS)
+      .flatMap(([label, list]) =>
+        list
+          .sort((a, b) => b.mtimeMs - a.mtimeMs)
+          .slice(0, PER_FOLDER)
+          .map((e) => ({ label, words: wordsOf(e.text, 150) }))
+      )
   }
 
   search(query: string, limit = 50): SearchHit[] {

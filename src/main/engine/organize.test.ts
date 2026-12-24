@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { DEFAULT_TYPES } from './content'
 import { organize } from './organize'
 import { fileInfo } from './plan'
+import { wordsOf, type Example } from './similar'
+import type { Plan } from '../../shared/types'
 
 const base = path.resolve('/sorted')
 const folders = (files: Record<string, string>): Record<string, string | null> => {
@@ -25,6 +27,43 @@ const folders = (files: Record<string, string>): Record<string, string | null> =
   )
 }
 const where = (name: string, text = ''): string | null => folders({ [name]: text })[name]
+
+describe('files Tidy is not sure about', () => {
+  const topics = [
+    { name: 'Gardening', keywords: ['tulip', 'compost'] },
+    { name: 'Cooking', keywords: ['saffron', 'simmer'] }
+  ]
+  const plan = (text: string, shelved: Example[] = []): Plan => {
+    const dir = path.resolve('/in')
+    const file = fileInfo(path.join(dir, 'scan.pdf'), dir, 1, 0)
+    return organize([{ file, text }], base, topics, DEFAULT_TYPES, [], undefined, shelved).get(
+      file.path
+    )!
+  }
+  const shelf = (folder: string, text: string): Example[] =>
+    [1, 2, 3].map(() => ({ label: path.resolve('/mine', folder), words: wordsOf(text) }))
+  const bees = 'the beehive colony queen worker honeycomb pollen nectar swarm apiary '
+  const boats = 'the harbour sail rudder mast anchor keel tide mooring jib tiller '
+
+  it('go beside files that read the same', () => {
+    const shelved = [...shelf('Hobby A', bees.repeat(4)), ...shelf('Hobby B', boats.repeat(4))]
+    expect(plan(bees.repeat(3), shelved)).toMatchObject({
+      to: path.resolve('/mine/Hobby A/scan.pdf'),
+      unsure: false
+    })
+    const other = plan('granite basalt quartz feldspar magma crust mantle '.repeat(5), shelved)
+    expect(other.kind === 'move' && other.to.startsWith(path.resolve('/mine'))).toBe(false)
+  })
+
+  it('carry the runner-up folder', () => {
+    const p = plan('tulip compost saffron simmer '.repeat(6))
+    expect(p).toMatchObject({ kind: 'move', unsure: true })
+    expect(p).toMatchObject({
+      subject: 'Gardening',
+      other: { label: 'Cooking', folder: path.join(base, 'Cooking') }
+    })
+  })
+})
 
 describe('folders named after what files are about', () => {
   it('knows common subjects without any setup', () => {

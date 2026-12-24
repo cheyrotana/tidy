@@ -405,7 +405,15 @@ function registerIpc(tidy: Tidy): void {
   const places = async (): Promise<Places> => {
     const temp = sandbox ? join(sandbox, 'Drive D', 'Temp') : app.getPath('temp')
     const windows = process.platform === 'win32'
+    const apps = sandbox
+      ? []
+      : isMac
+        ? (await readdir('/Applications').catch(() => []))
+            .filter((n) => n.endsWith('.app'))
+            .map((n) => n.slice(0, -4))
+        : ((await recentRecords())?.apps.filter((a) => a.root).map((a) => a.name) ?? [])
     return {
+      apps,
       known: knownFolders(),
       own: ownFolders(),
       temp: await realpath(temp).catch(() => temp),

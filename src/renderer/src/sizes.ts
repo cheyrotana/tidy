@@ -78,6 +78,7 @@ export const REASONS: {
     effect: 'These downloads cannot continue'
   },
   { why: 'copy', title: 'Extra copies', ticked: true },
+  { why: 'installed', title: 'Installers of apps you have', ticked: false },
   {
     why: 'installer',
     title: 'Old installers',

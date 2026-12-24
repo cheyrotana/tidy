@@ -7,6 +7,7 @@ import { knownCaches, type AppData } from './caches'
 import { keepTogether } from './drive'
 import { isPlain } from './effects'
 import { hashFile } from './execute'
+import { installedApp } from './installed'
 import { whyKeep } from './removable'
 import { measure } from './sizes'
 import { versionKey } from './space'
@@ -26,6 +27,7 @@ export interface Places extends AppData {
   own: string[]
   /** The user's temp folder, as a real path. */
   temp: string
+  apps?: string[]
 }
 
 const inside = (outer: string, p: string): boolean => {
@@ -169,7 +171,9 @@ export async function suggest(
         categoryOf(file.name, splitName(file.name).ext) === 'installers' &&
         /\.exe$/i.test(file.name))
     if (setup) {
-      if (now - added(stats) > 30 * DAY) out.push({ ...file, why: 'installer' })
+      const app = installedApp(file.name, places.apps ?? [])
+      if (app) out.push({ ...file, why: 'installed', effect: `${app} is already installed` })
+      else if (now - added(stats) > 30 * DAY) out.push({ ...file, why: 'installer' })
     } else if (file.size >= 100 * MB && now - touched(stats) > 365 * DAY)
       out.push({ ...file, why: 'old' })
   }

@@ -64,6 +64,29 @@ const topics = [
 const goes = (p: Plan | undefined): string | null =>
   p?.kind === 'move' ? path.relative(known.home, p.to) : null
 
+describe('learning from the folders already there', () => {
+  it('puts a new file beside files that read like it', async () => {
+    const bees = 'beehive colony queen worker honeycomb pollen nectar swarm apiary '.repeat(5)
+    for (const n of ['one', 'two', 'three']) put(`home/Documents/Hobby A/${n}.txt`, bees + n)
+    put('home/Downloads/scan.txt', bees)
+    const tidy = make()
+    await tidy.search.build([known.documents])
+    const plans = await tidy.preview()
+    expect(goes(plans.find((p) => p.file.name === 'scan.txt'))).toBe(
+      path.join('Documents', 'Hobby A', 'scan.txt')
+    )
+  })
+})
+
+it('offers the runner-up folder for a file it is not sure about', async () => {
+  const tidy = make()
+  await tidy.saveSettings({ ...tidy.settings, topics })
+  put('home/Downloads/thing.txt', 'router router sql sql')
+  const plan = (await tidy.preview()).find((p) => p.file.name === 'thing.txt')
+  expect(plan).toMatchObject({ unsure: true, subject: 'Networking', other: { label: 'Databases' } })
+  expect(plan?.kind === 'move' && path.basename(plan.other!.folder)).toBe('Databases')
+})
+
 describe('files waiting for a yes', () => {
   const waiting = async (): Promise<Tidy> => {
     const tidy = make()

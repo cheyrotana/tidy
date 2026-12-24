@@ -1,3 +1,4 @@
+import { textDate } from './dates'
 import { spaced } from './words'
 import { promises as fs } from 'original-fs'
 import { strFromU8, unzipSync } from 'fflate'
@@ -274,7 +275,7 @@ export function betterName(
     ? `${numbered[1][0].toUpperCase()}${numbered[1].slice(1).toLowerCase()} ${numbered[3]}`
     : (titleLine(text) ?? one)
   if (!title) return null
-  const d = new Date(mtimeMs)
+  const d = new Date((numbered && textDate(text)) ?? mtimeMs)
   const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   const name = safe(`${title} – ${month}`)
   return name ? name + ext : null

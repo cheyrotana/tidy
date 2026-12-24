@@ -3,6 +3,7 @@ import { promises as fs, statSync } from 'original-fs'
 import path from 'node:path'
 import type {
   ActivityEntry,
+  Category,
   DriveProgress,
   Undone,
   DriveScan,
@@ -44,9 +45,19 @@ import { setOcr } from './ocr'
 import { existingFolders, type Existing } from './existing'
 import { learn, recall } from './learn'
 import { smartName } from './naming'
-import { allTypes, organize, plainFolder, plainWords, type Doc } from './organize'
-import { BIN, isDrive, isMac } from './platform'
-import { wordsOf } from './similar'
+import {
+  allTypes,
+  fitsBeside,
+  organize,
+  plainFolder,
+  plainWords,
+  STANDALONE,
+  sureBeside,
+  type Doc
+} from './organize'
+import { takenAt } from './dates'
+import { BIN, isDrive, isMac, onlineOnly } from './platform'
+import { trainer, wordsOf, type Example } from './similar'
 import { SearchIndex } from './search'
 import { Store } from './store'
 import { destinationFolder, type KnownFolders } from './template'
@@ -72,6 +83,8 @@ export interface TidyDeps {
   changed(): void
   setRunAtLogin(enabled: boolean): void
 }
+
+const TAKEN = new Set<Category>(['images', 'screenshots', 'videos'])
 
 const key = (p: string): string => path.resolve(p).toLowerCase()
 
@@ -179,6 +192,7 @@ export class Tidy {
   private appParent = new Map<string, string>()
   private ready: boolean
   private stopped = false
+  private shelf: { at: number; built: number; examples: Example[] } | null = null
   readonly search: SearchIndex
 
   constructor(
@@ -228,7 +242,7 @@ export class Tidy {
       setTimeout(sweep, 60_000),
       setInterval(sweep, HOUR),
       setInterval(() => this.seen(), 5 * MINUTE),
-      setTimeout(read, 30_000),
+      setTimeout(read, this.search.size ? 30_000 : 2_000),
       setInterval(read, 6 * HOUR)
     ]
   }
@@ -368,7 +382,7 @@ export class Tidy {
     }
     if (!this.ready) {
       this.ready = true
-      this.sweepTimers.push(setTimeout(() => void this.readForSearch(), 30_000))
+      this.sweepTimers.push(setTimeout(() => void this.readForSearch(), 2_000))
     }
     this.configure()
     if (sortingOf(before) !== sortingOf(settings))
@@ -659,19 +673,37 @@ export class Tidy {
     if (kept || builtInSkip(file, this.settings)) return null
     const text = canRead(file.ext) ? await readText(file.path, file.ext) : ''
     const guess = classify(file.name, text, topics, types)
+    const alone = !!guess.type && STANDALONE.has(guess.type.toLowerCase())
+    if (!guess.topic && !alone && text.length >= 150) {
+      const shelved = this.shelved()
+      const kin = trainer(
+        shelved,
+        shelved.map((s) => s.words)
+      )(wordsOf(text))
+      if (kin && fitsBeside(kin) && key(kin.label) !== key(file.folder))
+        return {
+          kind: 'move',
+          file,
+          to: path.join(kin.label, file.name),
+          subject: path.basename(kin.label),
+          unsure: !sureBeside(kin),
+          ruleId: BUILT_IN.learned,
+          ruleName: `Reads like the files in ${path.basename(kin.label)}`
+        }
+    }
     if (!guess.topic && !guess.type) return null
-    const parts = [contentFolder, guess.topic, guess.type].filter(Boolean).join('/')
-    const { base } = splitName(file.name)
-    const folder = destinationFolder(parts, {
-      known: this.deps.known,
-      source: file.folder,
-      base,
-      ext: file.ext,
-      category: categoryOf(file.name, file.ext),
-      date: new Date(file.mtimeMs)
-    })
-    const mine = (await this.existing(HOUR)).place(guess.topic, guess.type)
-    const to = path.join(mine ?? folder, file.name)
+    const existing = await this.existing(HOUR)
+    const folderFor = (topic: string | null): string =>
+      existing.place(topic, guess.type) ??
+      destinationFolder([contentFolder, topic, guess.type].filter(Boolean).join('/'), {
+        known: this.deps.known,
+        source: file.folder,
+        base: splitName(file.name).base,
+        ext: file.ext,
+        category: categoryOf(file.name, file.ext),
+        date: new Date(file.dateMs ?? file.mtimeMs)
+      })
+    const to = path.join(folderFor(guess.topic), file.name)
     if (key(to) === key(file.path)) return null
     const unsure = !!guess.topic && !guess.sure
     const label = [guess.topic, guess.type].filter(Boolean).join(' · ')
@@ -682,6 +714,10 @@ export class Tidy {
       subject: guess.topic,
       type: guess.type,
       unsure,
+      ...(unsure &&
+        guess.others[0] && {
+          other: { label: guess.others[0], folder: folderFor(guess.others[0]) }
+        }),
       ruleId: BUILT_IN.content,
       ruleName: `${label}${unsure ? ' (best guess)' : ''}`
     }
@@ -693,13 +729,42 @@ export class Tidy {
     return this.renamed(byContent ?? this.plan(file, origin === 'age'))
   }
 
+  private shelved(): Example[] {
+    const built = this.search.builtAt
+    if (this.shelf?.built === built && this.now() - this.shelf.at < REFRESH)
+      return this.shelf.examples
+    const general = new Set(Object.values(this.deps.known).map(key))
+    const homes = new Map<string, string | null>()
+    const homeOf = (folder: string): string | null => {
+      const k = key(folder)
+      const had = homes.get(k)
+      if (had !== undefined) return had
+      const name = path.basename(folder)
+      const none = general.has(k) || isDrive(folder) || isDump(name)
+      const home = none
+        ? null
+        : plainFolder(name)
+          ? homeOf(path.dirname(folder))
+          : unsafeFolder(folder, this.deps.known)
+            ? null
+            : folder
+      homes.set(k, home)
+      return home
+    }
+    this.shelf = { at: this.now(), built, examples: this.search.examples(homeOf) }
+    return this.shelf.examples
+  }
+
   private async infoFor(
     filePath: string,
     folder: string
   ): Promise<Parameters<typeof planFile>[0] | null> {
     const st = await fs.stat(filePath).catch(() => null)
     if (!st?.isFile()) return null
-    return fileInfo(filePath, folder, st.size, st.mtimeMs, st.birthtimeMs)
+    const file = fileInfo(filePath, folder, st.size, st.mtimeMs, st.birthtimeMs)
+    if (onlineOnly(st) || !TAKEN.has(categoryOf(file.name, file.ext))) return file
+    const taken = await takenAt(filePath, file.name, file.ext)
+    return taken === null ? file : { ...file, dateMs: taken }
   }
 
   // A new or changed file in a watched folder.
@@ -811,7 +876,8 @@ export class Tidy {
       .filter((l) => key(l.folder) !== key(dir))
       .map((l) => ({ folder: l.folder, words: l.text ?? [] }))
     const existing = await looking
-    for (const plan of organize(docs, into, topics, types, taught, existing).values())
+    const shelved = this.shelved().filter((s) => key(s.label) !== key(dir))
+    for (const plan of organize(docs, into, topics, types, taught, existing, shelved).values())
       plans.push(plan)
     return this.settings.betterNames ? this.named(plans, docs) : plans
   }

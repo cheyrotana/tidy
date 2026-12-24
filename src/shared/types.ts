@@ -114,7 +114,7 @@ export interface DriveProgress {
 }
 
 export interface Suggestion extends SizeItem {
-  why: 'cache' | 'temp' | 'crash' | 'partial' | 'copy' | 'installer' | 'old'
+  why: 'cache' | 'temp' | 'crash' | 'partial' | 'copy' | 'installed' | 'installer' | 'old'
   /** For a copy: the one that stays. */
   keep?: { path: string; mtimeMs: number }
   effect?: string
@@ -220,6 +220,7 @@ export interface FileInfo {
   mtimeMs: number
   /** The watched folder the file is in. */
   folder: string
+  dateMs?: number
   /** When it was made. Unknown for a made-up file. */
   bornMs?: number
   /** Only in the cloud: reading it would download it. */
@@ -237,6 +238,7 @@ export type Plan =
       type?: string | null
       /** The subject is a best guess, so it waits for a yes. */
       unsure?: boolean
+      other?: { label: string; folder: string }
     }
   | { kind: 'trash'; file: FileInfo; ruleId: string; ruleName: string; reason: string }
   | { kind: 'none'; file: FileInfo; reason: string; ruleId?: string; ruleName?: string }

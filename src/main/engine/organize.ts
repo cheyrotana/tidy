@@ -4,7 +4,7 @@ import { BUILT_IN } from '../../shared/planIds'
 import { categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
 import { sameName, type Existing } from './existing'
-import { trainer, wordsOf, type Words } from './similar'
+import { trainer, wordsOf, type Example, type Guess, type Words } from './similar'
 import { cleanName, safeSegment } from './template'
 
 const list = (name: string, words: string): WordList => ({ name, keywords: words.split(', ') })
@@ -200,7 +200,7 @@ const COURSE = new Set([
   'reflection papers'
 ])
 
-const STANDALONE = new Set([
+export const STANDALONE = new Set([
   'cvs',
   'timetables',
   'name lists',
@@ -250,6 +250,10 @@ const KHMER = /[\u1780-\u17ff]/
 const ENOUGH = 150
 const READS_LIKE = { score: 0.12, margin: 0.04 }
 const TAUGHT = 0.25
+const BESIDE = { score: 0.2, margin: 0.06, sure: 0.3 }
+export const fitsBeside = (g: Guess): boolean =>
+  g.score >= BESIDE.score && g.margin >= BESIDE.margin
+export const sureBeside = (g: Guess): boolean => g.score >= BESIDE.sure
 
 export const allTypes = (mine: WordList[]): WordList[] => merged(mine, TYPES)
 export const plainWords = (types: WordList[]): Set<string> =>
@@ -436,7 +440,8 @@ export function organize(
   myTopics: WordList[],
   myTypes: WordList[],
   taught: Taught[] = [],
-  existing?: Existing
+  existing?: Existing,
+  shelved: Example[] = []
 ): Map<string, Plan> {
   const known = merged(myTopics, SUBJECTS)
   const knownNames = new Set(known.map((s) => sameName(s.name)))
@@ -458,7 +463,8 @@ export function organize(
         byName: false,
         words: null,
         type: null,
-        unsure: false
+        unsure: false,
+        second: null
       }
     const matches = best(subjects, doc).filter((m) =>
       fromFolder.has(m.name) ? m.inName : m.inName || (m.solid && !PICTURES.has(kind))
@@ -478,7 +484,8 @@ export function organize(
       byName: !!subject?.inName,
       words: doc.text.replace(/\s/g, '').length >= ENOUGH ? wordsOf(doc.text) : null,
       type: type?.name ?? null,
-      unsure: !!subject && !subject.inName && !!second && first.score < second.score * 1.3
+      unsure: !!subject && !subject.inName && !!second && first.score < second.score * 1.3,
+      second: second?.name ?? null
     }
   })
   const corpus = picked.map((p) => p.words).filter((w): w is Words => !!w)
@@ -513,6 +520,7 @@ export function organize(
     .filter((t) => t.words.length)
     .map((t) => ({ label: t.folder, words: new Map(t.words.map((w) => [w, 1])) }))
   const taughtBy = trainer(lessons, [...corpus, ...lessons.map((l) => l.words)])
+  const beside = trainer(shelved, [...corpus, ...shelved.map((s) => s.words)])
   const repeated = discover(
     picked
       .filter((p) => !programOf.has(p.doc.file.path) && !p.subject && !UNREAD_KINDS.has(p.kind))
@@ -552,6 +560,22 @@ export function organize(
       })
       continue
     }
+    const alone = !!p.type && STANDALONE.has(p.type.toLowerCase())
+    const kin =
+      shelved.length && !p.subject && p.words && !alone && !PICTURES.has(p.kind)
+        ? beside(p.words)
+        : null
+    if (kin && fitsBeside(kin)) {
+      plans.set(file.path, {
+        kind: 'move',
+        file,
+        to: path.join(kin.label, file.name),
+        unsure: !sureBeside(kin),
+        ruleId: BUILT_IN.learned,
+        ruleName: `Reads like the files in ${path.basename(kin.label)}`
+      })
+      continue
+    }
     const subject = p.subject ?? repeated.get(file.path) ?? null
     const media = DATED.has(p.kind)
     const type = media ? null : p.type
@@ -565,7 +589,7 @@ export function organize(
         ? [COURSE.has(type.toLowerCase()) ? 'Coursework' : null, type]
         : [
             BY_KIND[p.kind as Exclude<Category, 'other'>],
-            media ? String(new Date(file.mtimeMs).getFullYear()) : null
+            media ? String(new Date(file.dateMs ?? file.mtimeMs).getFullYear()) : null
           ]
     const names = parts.filter((x): x is string => !!x)
     const standing = type && STANDALONE.has(type.toLowerCase()) ? existing?.place(null, type) : null
@@ -583,6 +607,17 @@ export function organize(
       to,
       subject,
       type,
+      ...(p.unsure && {
+        unsure: true,
+        ...(p.second && {
+          other: {
+            label: p.second,
+            folder:
+              existing?.place(p.second, type) ??
+              path.join(base, ...[p.second, type].filter((x) => x !== null).map(safeSegment))
+          }
+        })
+      }),
       ruleId: BUILT_IN.organize,
       ruleName:
         names.join(' · ') +

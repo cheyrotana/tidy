@@ -75,6 +75,24 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(D, { recursive: true, force: true }))
 
+describe('installers of apps you have', () => {
+  it('says so at once, whatever the age', async () => {
+    places = {
+      ...places,
+      apps: ['Visual Studio Code', 'Google Chrome', 'Mozilla Firefox (x64 en-US)']
+    }
+    const at = (n: string): string => put(path.join(path.relative(D, places.known.downloads), n))
+    at('ChromeSetup.exe')
+    at('Firefox Setup 128.0.exe')
+    at('VisualStudioSetup.exe')
+    const list = await suggest(files, places)
+    expect(list.map((s) => [s.name, s.why, s.effect]).sort()).toEqual([
+      ['ChromeSetup.exe', 'installed', 'Google Chrome is already installed'],
+      ['Firefox Setup 128.0.exe', 'installed', 'Mozilla Firefox (x64 en-US) is already installed']
+    ])
+  })
+})
+
 describe.runIf(process.platform === 'darwin')('what can be deleted on a Mac', () => {
   const inHome = (rel: string): string => path.join('me', rel)
 

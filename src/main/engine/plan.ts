@@ -105,7 +105,7 @@ export function planFile(
     base,
     ext: file.ext,
     category: categoryOf(file.name, file.ext),
-    date: new Date(file.mtimeMs)
+    date: new Date(file.dateMs ?? file.mtimeMs)
   }
   const folder = destinationFolder(rule.action.to, ctx)
   const to = path.join(folder, renamed(rule.action.rename, ctx, suffix))

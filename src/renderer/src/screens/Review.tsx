@@ -41,6 +41,7 @@ interface Target {
   key: string
   title: string
   trash: boolean
+  check: boolean
   plans: Plan[]
 }
 
@@ -77,6 +78,17 @@ export default function Review({
     }
     setPlans(plans.map((x) => (x.file.path === p.file.path ? next : x)))
     setSelected((s) => new Set([...s, p.file.path]))
+  }
+  const takeOther = (p: Plan): void => {
+    if (p.kind !== 'move' || !p.other) return
+    const next: Plan = {
+      kind: 'move',
+      file: p.file,
+      to: joinPath(p.other.folder, baseName(p.to)),
+      ruleId: BUILT_IN.chosen,
+      ruleName: 'Where you put it'
+    }
+    setPlans((all) => all?.map((x) => (x === p ? next : x)) ?? null)
   }
   const keepName = (p: Plan): void =>
     setPlans(
@@ -150,7 +162,8 @@ export default function Review({
   const groups = useMemo(() => {
     const map = new Map<string, Target>()
     for (const p of actionable) {
-      const k = p.kind === 'move' ? folderOf(p.to).toLowerCase() : '__trash'
+      const check = p.kind === 'move' && !!p.unsure
+      const k = check ? '__check' : p.kind === 'move' ? folderOf(p.to).toLowerCase() : '__trash'
       let g = map.get(k)
       if (!g) {
         g =
@@ -159,15 +172,17 @@ export default function Review({
                 key: k,
                 title: folderOf(p.to),
                 trash: false,
+                check,
                 plans: []
               }
-            : { key: k, title: BIN, trash: true, plans: [] }
+            : { key: k, title: BIN, trash: true, check, plans: [] }
         map.set(k, g)
       }
       g.plans.push(p)
     }
     return [...map.values()].sort(
       (a, b) =>
+        Number(b.check) - Number(a.check) ||
         Number(a.trash) - Number(b.trash) ||
         (sortTo ? a.key.localeCompare(b.key) : b.plans.length - a.plans.length)
     )
@@ -314,9 +329,9 @@ export default function Review({
           {groups.map((g) => (
             <Group
               key={g.key}
-              title={goesTo(g.title)}
+              title={g.check ? 'Not sure' : goesTo(g.title)}
               trash={g.trash}
-              folder={g.trash ? undefined : baseName(shelfOf(joinPath(g.title, 'x')))}
+              folder={g.trash || g.check ? undefined : baseName(shelfOf(joinPath(g.title, 'x')))}
               items={g.plans}
               idOf={keyOf}
               selected={(id) => selected.has(id)}
@@ -332,12 +347,21 @@ export default function Review({
                     name={p.file.name}
                     sub={
                       <>
+                        {g.check && p.kind === 'move' && `${goesTo(folderOf(p.to))} · `}
                         {newName !== p.file.name && `will be named “${newName}” · `}
                         {formatBytes(p.file.size)}
                       </>
                     }
                     action={
                       <div className="flex gap-2">
+                        {p.kind === 'move' && p.other && (
+                          <Button
+                            size="sm"
+                            icon={<FolderIcon />}
+                            label={`${p.other.label} instead`}
+                            onClick={() => takeOther(p)}
+                          />
+                        )}
                         {newName !== p.file.name && (
                           <Button
                             size="sm"
