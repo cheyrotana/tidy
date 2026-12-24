@@ -2,7 +2,12 @@ import type { TidyApi } from './types'
 
 type Invokable = Exclude<
   keyof TidyApi,
-  'onChange' | 'onNavigate' | 'onDriveProgress' | 'onSizeProgress' | 'onSortProgress'
+  | 'onChange'
+  | 'onNavigate'
+  | 'onDriveProgress'
+  | 'onSizeProgress'
+  | 'onPreviewProgress'
+  | 'onSortProgress'
 >
 
 export const CHANNELS: Record<Invokable, string> = {
@@ -54,6 +59,7 @@ export const EVENTS = {
   navigate: 'tidy:navigate',
   driveProgress: 'tidy:drive-progress',
   sizeProgress: 'tidy:size-progress',
+  previewProgress: 'tidy:preview-progress',
   sortProgress: 'tidy:sort-progress'
 } as const
 

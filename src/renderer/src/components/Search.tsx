@@ -82,6 +82,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
             bare
             kind={info?.building ? 'search' : 'empty'}
             title={info?.building ? 'Still reading your files' : 'Nothing found'}
+            progress={info?.building ? null : undefined}
           />
         )}
         <ul className="m-0 list-none overflow-x-hidden overflow-y-auto p-0">

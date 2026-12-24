@@ -57,6 +57,7 @@ const api: TidyApi = {
   onNavigate: listen(EVENTS.navigate),
   onDriveProgress: listen(EVENTS.driveProgress),
   onSizeProgress: listen(EVENTS.sizeProgress),
+  onPreviewProgress: listen(EVENTS.previewProgress),
   onSortProgress: listen(EVENTS.sortProgress)
 }
 

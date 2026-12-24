@@ -176,6 +176,18 @@ textarea,
   background: radial-gradient(circle, var(--color-accent) 2px, transparent 2.4px) 0 0 / 12px 4px;
   animation: trail 0.7s linear infinite;
 }
+@keyframes bar-search {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(300%);
+  }
+}
+.bar-search {
+  animation: bar-search 1.3s ease-in-out infinite;
+}
+
 @keyframes scene-sweep {
   0%,
   100% {
@@ -399,6 +411,7 @@ textarea,
 
 @media (prefers-reduced-motion: reduce) {
   .falling,
+  .bar-search,
   .trail,
   .map,
   .belt,

@@ -153,7 +153,7 @@ export class Executor {
       }
 
       const folder = path.dirname(plan.to)
-      await fs.mkdir(folder, { recursive: true })
+      const made = await fs.mkdir(folder, { recursive: true })
 
       if (this.settings().duplicates === 'trash') {
         const twin = await findDuplicate(plan.file.path, folder)
@@ -165,7 +165,7 @@ export class Executor {
 
       const to = await freeName(plan.to)
       await moveFile(plan.file.path, to, this.sleep)
-      return this.entry('moved', plan, { to })
+      return this.entry('moved', plan, { to, ...(made && { made: path.resolve(made) }) })
     } catch (e) {
       return this.entry('failed', plan, { error: message(e) })
     }
@@ -189,16 +189,25 @@ export class Executor {
     } catch (e) {
       throw new Error(message(e), { cause: e })
     }
-    await removeIfEmpty(path.dirname(entry.to))
+    await this.clearEmpty(entry)
     return { ...entry, undoneAt: this.deps.now(), from: back }
+  }
+
+  /** Takes away the folders that were made for this file, as far as they are empty now. */
+  async clearEmpty({ to, made }: ActivityEntry): Promise<void> {
+    if (!to) return
+    let dir = path.dirname(to)
+    while ((await removeIfEmpty(dir)) && made && dir.length > made.length) dir = path.dirname(dir)
   }
 }
 
 // Undoing the only file Tidy put in "PDFs/2026-12" should not leave an empty folder behind.
-async function removeIfEmpty(folder: string): Promise<void> {
+async function removeIfEmpty(folder: string): Promise<boolean> {
   try {
-    if ((await fs.readdir(folder)).length === 0) await fs.rmdir(folder)
-  } catch {
-    // Not empty or not ours to remove: fine.
+    if ((await fs.readdir(folder)).length > 0) return false
+    await fs.rmdir(folder)
+    return true
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'ENOENT'
   }
 }

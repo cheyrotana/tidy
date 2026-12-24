@@ -1,14 +1,18 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { categoryOf, splitName } from '../../../shared/classify'
-import type { Plan } from '../../../shared/types'
 import { COLOR, folderColor } from '../fileColors'
-import { baseName, BIN, shelfOf } from '../lib'
 import { KindArt } from './FileTile'
 
-export type Look = 'pile' | 'belt'
+/** 'back' is the pile the other way round: out of the folders again. */
+export type Look = 'pile' | 'belt' | 'back'
+
+export interface Item {
+  name: string
+  folder: string
+}
 
 const FOLDERS = 5
-const SAMPLE = { pile: 30, belt: 20 }
+const SAMPLE = { pile: 30, belt: 20, back: 30 }
 const FLY_MS = 580
 const DROP_MS = 340
 const TILE = 48
@@ -22,17 +26,16 @@ const spot = (i: number, salt: number): number => {
 }
 const at = (x: number, y: number, turn = 0, size = 1): string =>
   `translate(${x}px, ${y}px) rotate(${turn}deg) scale(${size})`
-const shelf = (p: Plan): string => (p.kind === 'move' ? baseName(shelfOf(p.to)) : BIN)
 
 export default function Sorting({
   look,
-  plans,
+  items,
   done,
   ended,
   onEnd
 }: {
   look: Look
-  plans: Plan[]
+  items: Item[]
   done: number
   ended: boolean
   onEnd: () => void
@@ -41,37 +44,37 @@ export default function Sorting({
   const real = useRef(0)
   const over = useRef({ ended, onEnd })
   useEffect(() => {
-    real.current = ended ? 1 : done / plans.length
+    real.current = ended ? 1 : done / items.length
     over.current = { ended, onEnd }
-  }, [done, ended, onEnd, plans.length])
+  }, [done, ended, onEnd, items.length])
 
   const { folders, tiles } = useMemo(() => {
     const sizes = new Map<string, number>()
-    for (const p of plans) sizes.set(shelf(p), (sizes.get(shelf(p)) ?? 0) + 1)
+    for (const f of items) sizes.set(f.folder, (sizes.get(f.folder) ?? 0) + 1)
     const names = [...sizes].sort((a, b) => b[1] - a[1]).map(([name]) => name)
     const shown = names.length > FOLDERS ? names.slice(0, FOLDERS - 1) : names
-    const place = (p: Plan): number => {
-      const n = shown.indexOf(shelf(p))
+    const place = (f: Item): number => {
+      const n = shown.indexOf(f.folder)
       return n < 0 ? shown.length : n
     }
     const labels = names.length > shown.length ? [...shown, 'Others'] : shown
-    const count = Math.min(SAMPLE[look], plans.length)
+    const count = Math.min(SAMPLE[look], items.length)
     return {
       folders: labels.map((name, i) => ({
         name,
         color: folderColor(name),
-        total: plans.filter((p) => place(p) === i).length
+        total: items.filter((f) => place(f) === i).length
       })),
       tiles: Array.from({ length: count }, (_, i) => {
-        const p = plans[Math.floor((i * plans.length) / count)]
+        const f = items[Math.floor((i * items.length) / count)]
         return {
-          into: place(p),
-          kind: categoryOf(p.file.name, splitName(p.file.name).ext),
+          into: place(f),
+          kind: categoryOf(f.name, splitName(f.name).ext),
           turn: spot(i, 53.1)
         }
       }).sort((a, b) => a.turn - b.turn)
     }
-  }, [plans, look])
+  }, [items, look])
   const [landed, setLanded] = useState<number[]>([])
 
   useEffect(() => {
@@ -108,6 +111,35 @@ export default function Sorting({
       const el = els[i]
       const bin = tiles[i].into
       const x = middle(bin)
+      const bounce = (): void => {
+        if (calm) return
+        bins[bin].lastElementChild?.animate(
+          [
+            { transform: 'none' },
+            { transform: 'scale(1.08, 0.93) translateY(4px)' },
+            { transform: 'none' }
+          ],
+          { duration: 240, easing: 'ease-out' }
+        )
+      }
+      if (look === 'back') {
+        const to = rest[i]
+        el.style.transform = at(to.x, to.y, to.turn)
+        el.style.opacity = '1'
+        bounce()
+        setLanded((l) => [...l, i])
+        play(
+          el,
+          [
+            { transform: at(x, FOLDER_TOP + 34) },
+            { transform: at(x, FOLDER_TOP - 38), offset: 0.22 },
+            { transform: at((to.x + x) / 2, 22, to.turn / 2, 1.12), offset: 0.55 },
+            { transform: at(to.x, to.y, to.turn) }
+          ],
+          { duration: FLY_MS, easing: 'cubic-bezier(0.4, 0.05, 0.3, 1)' }
+        )
+        return pause(FLY_MS)
+      }
       if (look === 'pile') {
         const from = rest[i]
         el.style.zIndex = '15'
@@ -150,16 +182,7 @@ export default function Sorting({
       }
       if (!live) return
       el.style.opacity = '0'
-      bins[bin].lastElementChild?.animate(
-        calm
-          ? []
-          : [
-              { transform: 'none' },
-              { transform: 'scale(1.08, 0.93) translateY(4px)' },
-              { transform: 'none' }
-            ],
-        { duration: 240, easing: 'ease-out' }
-      )
+      bounce()
       setLanded((l) => [...l, i])
     }
     void (async () => {
@@ -184,7 +207,8 @@ export default function Sorting({
   const inBin = folders.map((f, i) => {
     const mine = tiles.filter((t) => t.into === i).length
     const here = landed.filter((n) => tiles[n]?.into === i).length
-    return mine ? Math.round((here / mine) * f.total) : landed.length === tiles.length ? f.total : 0
+    const sorted = mine ? here / mine : landed.length === tiles.length ? 1 : 0
+    return Math.round((look === 'back' ? 1 - sorted : sorted) * f.total)
   })
   return (
     <section
@@ -196,13 +220,13 @@ export default function Sorting({
       <h2
         role="status"
         className={`absolute top-5 z-30 m-0 font-title text-[29px] leading-none font-extrabold tracking-[-0.03em] tabular-nums ${
-          look === 'pile' ? 'inset-x-0 text-center' : 'left-7'
+          look === 'belt' ? 'left-7' : 'inset-x-0 text-center'
         }`}
       >
-        Sorting
+        {look === 'back' ? 'Putting back' : 'Sorting'}
         <span className="ml-2.5 text-[19px] tracking-normal text-muted">
-          {Math.round((landed.length / tiles.length) * plans.length).toLocaleString()} of{' '}
-          {plans.length.toLocaleString()}
+          {Math.round((landed.length / tiles.length) * items.length).toLocaleString()} of{' '}
+          {items.length.toLocaleString()}
         </span>
       </h2>
       {look === 'belt' && <div aria-hidden="true" className="belt" />}

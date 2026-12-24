@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import type { Screen } from '../../shared/ipc'
 import Guide from './components/Guide'
-import { errorText, undoLast, useLive } from './lib'
+import { errorText, lastSorted, useLive, type GoingBack } from './lib'
+import { isMoving } from './useSorting'
 import { Picture } from './components/Scene'
 import Search from './components/Search'
 import { guideSeen } from './guideSteps'
@@ -27,6 +28,11 @@ export default function App(): React.JSX.Element | null {
   const [screen, setScreen] = useState<Screen>('home')
   const [shown, setShown] = useState<{ screen: Screen; way: Way }>({ screen, way: 'down' })
   if (shown.screen !== screen) setShown({ screen, way: wayTo(shown.screen, screen) })
+  const [goingBack, setGoingBack] = useState<GoingBack | null>(null)
+  const go = useCallback((to: Screen): void => {
+    setGoingBack(null)
+    setScreen(to)
+  }, [])
   const [folder, setFolder] = useState<string | null>(null)
   useLayoutEffect(() => {
     document.querySelector('main')?.scrollTo(0, 0)
@@ -35,7 +41,7 @@ export default function App(): React.JSX.Element | null {
     const picked = await window.api.pickFolder()
     if (!picked) return
     setFolder(picked)
-    setScreen('folder')
+    go('folder')
   }
   const [guide, setGuide] = useState(false)
   const [searching, setSearching] = useState(false)
@@ -54,8 +60,13 @@ export default function App(): React.JSX.Element | null {
       const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select')
       if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
         e.preventDefault()
-        void undoLast()
-          .then((text) => setToast({ text }))
+        if (isMoving()) return
+        void lastSorted()
+          .then((last) => {
+            if (!last) return setToast({ text: 'Nothing to put back' })
+            setGoingBack(last)
+            setScreen('home')
+          })
           .catch((err) => setToast({ text: errorText(err), bad: true }))
       }
     }
@@ -66,10 +77,8 @@ export default function App(): React.JSX.Element | null {
 
   useEffect(() => {
     void window.api.setupDone().then(setSetupDone)
-    return window.api.onNavigate((s) =>
-      s === 'search' ? setSearching(true) : setScreen(s as Screen)
-    )
-  }, [])
+    return window.api.onNavigate((s) => (s === 'search' ? setSearching(true) : go(s as Screen)))
+  }, [go])
 
   if (setupDone === null) return null
   if (!setupDone) {
@@ -88,7 +97,7 @@ export default function App(): React.JSX.Element | null {
       <Sidebar
         screen={screen}
         status={status}
-        go={setScreen}
+        go={go}
         search={() => setSearching(true)}
         help={() => setGuide(true)}
       />
@@ -103,19 +112,21 @@ export default function App(): React.JSX.Element | null {
             {(screen === 'home' || screen === 'drive') && (
               <Home
                 drive={screen === 'drive'}
-                go={setScreen}
+                go={go}
                 status={status}
                 sortFolder={() => void sortFolder()}
+                goingBack={goingBack}
+                onBack={(f) => !isMoving() && setGoingBack(f)}
               />
             )}
-            {screen === 'preview' && <Review key="preview" kind="preview" go={setScreen} />}
+            {screen === 'preview' && <Review key="preview" kind="preview" go={go} />}
             {screen === 'folder' && folder && (
               <Review
                 key={folder}
                 kind="folder"
                 folder={folder}
                 pickAnother={() => void sortFolder()}
-                go={setScreen}
+                go={go}
               />
             )}
             {screen === 'rules' && <Rules />}
@@ -124,7 +135,7 @@ export default function App(): React.JSX.Element | null {
           </div>
         </main>
       </div>
-      {guide && <Guide go={setScreen} onClose={() => setGuide(false)} />}
+      {guide && <Guide go={go} onClose={() => setGuide(false)} />}
       {searching && <Search onClose={() => setSearching(false)} />}
       {toast && (
         <div

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { Screen } from '../../../shared/ipc'
-import type { ActivityEntry, Plan } from '../../../shared/types'
+import type { ActivityEntry, DriveProgress, Plan } from '../../../shared/types'
 import {
   CheckIcon,
   FolderIcon,
@@ -11,12 +11,16 @@ import {
   XIcon
 } from '../components/icons'
 import { FileTile } from '../components/FileTile'
+import PutBack from '../components/PutBack'
+import SortedTree from '../components/SortedTree'
 import SortTo from '../components/SortTo'
-import Scene from '../components/Scene'
+import Scene, { Working } from '../components/Scene'
 import { useSorting } from '../useSorting'
 import { ActionBar, Button, Group, Notice, PageHead, PickRow, Spinner } from '../components/ui'
 import {
   baseName,
+  binnedOf,
+  movedOf,
   errorText,
   files,
   folderOf,
@@ -80,7 +84,9 @@ export default function Review({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ActivityEntry[] | null>(null)
-  const [undone, setUndone] = useState(0)
+  const [undoing, setUndoing] = useState(false)
+  const [reading, setReading] = useState<DriveProgress | null>(null)
+  useEffect(() => window.api.onPreviewProgress(setReading), [])
   const { sorting, sort } = useSorting('pile')
   const [error, setError] = useState<string | null>(null)
 
@@ -97,6 +103,7 @@ export default function Review({
     setError(null)
     try {
       await window.api.saveSettings({ ...(await window.api.getSettings()), sortTo: picked })
+      setReading(null)
       setPlans(null)
       await load()
     } catch (e) {
@@ -181,20 +188,23 @@ export default function Review({
 
   const failed = result?.filter((e) => e.kind === 'failed') ?? []
   const batch = result?.find((e) => e.batch)?.batch
-  const undoAll = async (b: string): Promise<void> => {
-    try {
-      setUndone((await window.api.undoBatch(b)).undone)
-    } catch (e) {
-      setError(errorText(e))
-    }
-  }
   const done = (result?.length ?? 0) - failed.length
 
   const lookAgain = (): void => {
     setError(null)
-    void load().catch((e) => setError(errorText(e)))
+    setResult(null)
+    setUndoing(false)
+    setReading(null)
+    setPlans(null)
+    void load().catch((e) => {
+      setError(errorText(e))
+      setPlans([])
+    })
   }
 
+  const home = (
+    <Button label="Back to Home" size="sm" icon={<HomeIcon />} onClick={() => go('home')} />
+  )
   const title =
     kind === 'folder' ? `Sort ${pathParts(folder ?? '', known).pop()}` : 'Sort what is waiting'
 
@@ -245,45 +255,46 @@ export default function Review({
         </div>
       )}
 
-      {result && (
-        <Scene
-          kind={undone ? 'back' : failed.length ? 'error' : 'done'}
-          title={
-            undone
-              ? `${files(undone)} put back`
-              : failed.length
-                ? `${files(failed.length)} stuck`
-                : `${files(done)} sorted`
-          }
-          sub={
-            !undone &&
-            failed.length > 0 &&
-            `${failed[0].error}${done ? ` · ${files(done)} sorted` : ''}`
-          }
-          corner={
-            <>
-              {done > 1 && batch && !undone && (
-                <Button
-                  label={`Undo all ${done}`}
-                  size="sm"
-                  icon={<UndoAllIcon />}
-                  onClick={() => void undoAll(batch)}
-                />
-              )}
-              <Button
-                label="Back to Home"
-                size="sm"
-                icon={<HomeIcon />}
-                onClick={() => go('home')}
-              />
-            </>
-          }
+      {result && undoing && batch && (
+        <PutBack
+          entries={movedOf(result)}
+          binned={binnedOf(result)}
+          undo={() => window.api.undoBatch(batch)}
+          root={sortTo}
+          corner={home}
         />
+      )}
+      {result && !undoing && (
+        <>
+          <Scene
+            kind={failed.length ? 'error' : 'done'}
+            title={failed.length ? `${files(failed.length)} stuck` : `${files(done)} sorted`}
+            sub={failed.length > 0 && `${failed[0].error}${done ? ` · ${files(done)} sorted` : ''}`}
+            corner={
+              <>
+                {batch && result.some((e) => e.kind === 'moved') && (
+                  <Button
+                    label={`Undo all ${done}`}
+                    size="sm"
+                    icon={<UndoAllIcon />}
+                    onClick={() => setUndoing(true)}
+                  />
+                )}
+                {home}
+              </>
+            }
+          />
+          <SortedTree entries={result} root={sortTo} />
+        </>
       )}
       {error && <Notice tone="bad">{error}</Notice>}
 
       {plans === null ? (
-        <Scene kind="search" title="Reading your files" />
+        reading ? (
+          <Working busy={reading} />
+        ) : (
+          <Scene kind="search" title="Reading your files" progress={null} />
+        )
       ) : actionable.length > 0 ? (
         <div className="flex flex-col gap-4" data-guide="review">
           {groups.map((g) => (

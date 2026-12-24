@@ -223,16 +223,19 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
   handle(CHANNELS.status, () => tidy.status())
   handle(CHANNELS.activity, (limit?: number) => tidy.store.entries(limit ?? 200))
   handle(CHANNELS.undo, (id: string) => tidy.undo(id))
-  handle(CHANNELS.undoBatch, (batch: string) => tidy.undoBatch(batch))
-  handle(CHANNELS.undoAll, () => tidy.undoAll())
+  const moved = (done: number): void => window?.webContents.send(EVENTS.sortProgress, done)
+  handle(CHANNELS.undoBatch, (batch: string) => tidy.undoBatch(batch, moved))
+  handle(CHANNELS.undoAll, () => tidy.undoAll(moved))
   handle(CHANNELS.refile, (id: string, folder: string) => tidy.refile(id, folder))
+  let previews = 0
   handle(CHANNELS.preview, (folder?: string) => {
     if (folder) demoOnly(folder)
-    return tidy.preview(folder)
+    const mine = ++previews
+    return tidy.preview(folder, (p) => {
+      if (mine === previews) window?.webContents.send(EVENTS.previewProgress, p)
+    })
   })
-  handle(CHANNELS.apply, (plans: Plan[]) =>
-    tidy.apply(plans, false, (done) => window?.webContents.send(EVENTS.sortProgress, done))
-  )
+  handle(CHANNELS.apply, (plans: Plan[]) => tidy.apply(plans, false, moved))
   handle(CHANNELS.inbox, () => tidy.inbox())
   handle(CHANNELS.shelves, () => tidy.shelves())
   handle(CHANNELS.dismissInbox, (paths: string[]) => tidy.dismiss(paths))

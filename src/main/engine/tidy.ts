@@ -4,6 +4,7 @@ import path from 'node:path'
 import type {
   ActivityEntry,
   DriveProgress,
+  Undone,
   DriveScan,
   FileInfo,
   SearchHit,
@@ -113,6 +114,19 @@ function startOfDay(now: number): number {
   const d = new Date(now)
   d.setHours(0, 0, 0, 0)
   return d.getTime()
+}
+
+/** Reports each finished file, but not more often than a window can show. */
+function counter(total: number, progress: (p: DriveProgress) => void): () => void {
+  let count = 0
+  let last = 0
+  if (total) progress({ stage: 'reading', count, total })
+  return () => {
+    count++
+    if (count < total && Date.now() - last < 50) return
+    last = Date.now()
+    progress({ stage: 'reading', count, total })
+  }
 }
 
 export class Tidy {
@@ -311,7 +325,10 @@ export class Tidy {
     return index
   }
 
-  private async existing(maxAge: number): Promise<Existing> {
+  private async existing(
+    maxAge: number,
+    onProgress?: (seen: number, folder: string) => void
+  ): Promise<Existing> {
     const { documents, desktop, pictures, videos, music } = this.deps.known
     const drives = (await this.deps.drives?.()) ?? []
     const roots = [this.sortTo(), ...drives, documents, desktop, pictures, videos, music]
@@ -319,11 +336,23 @@ export class Tidy {
       .map((r) => path.resolve(r))
     const types = allTypes(this.settings.types)
     const until = Date.now() + LOOK_FOR
+    const seen = new Map<string, number>()
     const indexes = await Promise.all(
       [...new Map(roots.map((r) => [key(r), r])).values()].map(async (root) => {
         const had = this.layouts.get(key(root))
         if (had && this.now() - had.at < maxAge) return had.index
-        const map = await walkDrive(root, { files: false, maxDepth: 5, until })
+        const map = await walkDrive(root, {
+          files: false,
+          maxDepth: 5,
+          until,
+          onProgress: (count, folder) => {
+            seen.set(root, count)
+            onProgress?.(
+              [...seen.values()].reduce((a, b) => a + b, 0),
+              folder
+            )
+          }
+        })
         const index = indexDrive(map, [], types)
         this.layouts.set(key(root), { index, at: this.now() })
         return index
@@ -593,13 +622,20 @@ export class Tidy {
     }
   }
 
-  private async organizeFolder(dir: string, names: string[]): Promise<Plan[]> {
+  private async organizeFolder(
+    dir: string,
+    names: string[],
+    progress: (p: DriveProgress) => void
+  ): Promise<Plan[]> {
     const plans: Plan[] = []
     const docs: Doc[] = []
-    const looking = this.existing(MINUTE)
-    const read = async (name: string): Promise<void> => {
-      const file = await this.infoFor(path.join(dir, name), dir)
-      if (!file) return
+    let looked: DriveProgress = { stage: 'looking', count: 0 }
+    let reading = true
+    const looking = this.existing(MINUTE, (count, folder) => {
+      looked = { stage: 'looking', count, folder }
+      if (!reading) progress(looked)
+    })
+    const read = async (file: FileInfo): Promise<void> => {
       const skip = builtInSkip(file, this.settings)
       const ruled = this.plan(file, false, undefined, true)
       if (skip || (ruled.kind === 'none' && ruled.reason === 'Left in place')) {
@@ -623,12 +659,20 @@ export class Tidy {
         text: small && canRead(file.ext) ? await readText(file.path, file.ext) : ''
       })
     }
-    const queue = [...names]
+    const queue = (
+      await Promise.all(names.map((name) => this.infoFor(path.join(dir, name), dir)))
+    ).filter((f) => f !== null)
+    const step = counter(queue.length, progress)
     await Promise.all(
       Array.from({ length: 4 }, async () => {
-        for (let name = queue.shift(); name !== undefined; name = queue.shift()) await read(name)
+        for (let file = queue.shift(); file; file = queue.shift()) {
+          await read(file)
+          step()
+        }
       })
     )
+    reading = false
+    if (looked.count) progress(looked)
     docs.sort((a, b) => a.file.name.localeCompare(b.file.name))
     const { topics, types } = this.settings
     const taught = this.settings.learned
@@ -657,24 +701,12 @@ export class Tidy {
     })
   }
 
-  private async planIn(
-    dir: string,
-    home: string,
-    names: string[],
-    onlyAge: boolean
+  private async scan(
+    onlyAge = false,
+    progress: (p: DriveProgress) => void = () => {}
   ): Promise<Plan[]> {
     const plans: Plan[] = []
-    for (const name of names) {
-      const file = await this.infoFor(path.join(dir, name), home)
-      if (!file) continue
-      const byContent = onlyAge ? null : await this.contentPlan(file)
-      plans.push(await this.renamed(byContent?.plan ?? this.plan(file, onlyAge)))
-    }
-    return plans
-  }
-
-  private async scan(onlyAge = false): Promise<Plan[]> {
-    const plans: Plan[] = []
+    const found: FileInfo[] = []
     const apps = [...this.appParent.keys()].map((k) => ({
       dir: this.appPath(k),
       home: this.appParent.get(k)!
@@ -682,16 +714,25 @@ export class Tidy {
     const places = [...this.watchedFolders().map((f) => ({ dir: f, home: f })), ...apps]
     for (const { dir, home } of places) {
       const names = await fs.readdir(dir).catch(() => [] as string[])
-      plans.push(...(await this.planIn(dir, home, names, onlyAge)))
+      for (const name of names) {
+        const file = await this.infoFor(path.join(dir, name), home)
+        if (file) found.push(file)
+      }
+    }
+    const step = counter(found.length, progress)
+    for (const file of found) {
+      const byContent = onlyAge ? null : await this.contentPlan(file)
+      plans.push(await this.renamed(byContent?.plan ?? this.plan(file, onlyAge)))
+      step()
     }
     return plans
   }
 
-  async preview(folder?: string): Promise<Plan[]> {
+  async preview(folder?: string, progress: (p: DriveProgress) => void = () => {}): Promise<Plan[]> {
     const dir = folder && path.resolve(folder)
     const plans = dir
-      ? await this.organizeFolder(dir, await this.namesToSort(dir))
-      : await this.scan()
+      ? await this.organizeFolder(dir, await this.namesToSort(dir), progress)
+      : await this.scan(false, progress)
     const order = { move: 0, trash: 1, none: 2 }
     return plans.sort(
       (a, b) => order[a.kind] - order[b.kind] || a.file.name.localeCompare(b.file.name)
@@ -798,35 +839,46 @@ export class Tidy {
   }
 
   /** Undo everything filed together, newest first. Files moved since then are skipped. */
-  undoBatch(batch: string): Promise<{ undone: number; failed: number }> {
-    return this.undoEntries(this.undoable().filter((e) => e.batch === batch))
+  undoBatch(batch: string, onProgress?: (done: number) => void): Promise<Undone> {
+    return this.undoEntries(
+      this.undoable().filter((e) => e.batch === batch),
+      onProgress
+    )
   }
 
-  undoAll(): Promise<{ undone: number; failed: number }> {
-    return this.undoEntries(this.undoable())
+  undoAll(onProgress?: (done: number) => void): Promise<Undone> {
+    return this.undoEntries(this.undoable(), onProgress)
   }
 
   private undoable(): ActivityEntry[] {
     return this.store.entries(MAX_LOG).filter((e) => e.kind === 'moved' && !e.undoneAt)
   }
 
-  private async undoEntries(entries: ActivityEntry[]): Promise<{ undone: number; failed: number }> {
-    let undone = 0
+  private async undoEntries(
+    entries: ActivityEntry[],
+    onProgress?: (done: number) => void
+  ): Promise<Undone> {
+    const back: ActivityEntry[] = []
     let failed = 0
     for (const entry of entries) {
       try {
-        const back = await this.executor.undo(entry)
-        this.placed.set(key(back.from), this.now())
-        if (entry.to) this.search.moved(entry.to, back.from)
-        await this.store.keep(back.from)
-        await this.store.replace(back)
-        undone++
+        const undone = await this.executor.undo(entry)
+        this.placed.set(key(undone.from), this.now())
+        if (entry.to) this.search.moved(entry.to, undone.from)
+        await this.store.keep(undone.from)
+        await this.store.replace(undone)
+        back.push(undone)
       } catch {
         failed++
       }
+      onProgress?.(back.length + failed)
     }
+    // A folder made for one file can be empty only once the files after it are back too.
+    for (const e of back) if (e.made) await this.executor.clearEmpty(e)
     this.deps.changed()
-    return { undone, failed }
+    // Moved twice: only where it ended up counts.
+    const left = new Set(back.map((e) => key(e.to ?? '')))
+    return { undone: back.length, failed, back: back.filter((e) => !left.has(key(e.from))) }
   }
 
   /** The folders Tidy has filed into. Date folders ("Screenshots/2026-12") count as their parent. */

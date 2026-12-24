@@ -239,8 +239,17 @@ export interface ActivityEntry {
   error?: string
   /** For moved entries: set when the move was undone. */
   undoneAt?: number
+  /** The topmost folder that had to be made for it, so undoing can take it away again. */
+  made?: string
   /** Everything filed by one press of File (or one clean-up) shares this, for undoing it all. */
   batch?: string
+}
+
+export interface Undone {
+  undone: number
+  failed: number
+  /** The files that went back: `from` is where each one is now. */
+  back: ActivityEntry[]
 }
 
 export interface InboxItem {
@@ -294,8 +303,8 @@ export interface TidyApi {
   activity(limit?: number): Promise<ActivityEntry[]>
   undo(entryId: string): Promise<ActivityEntry>
   /** Undo everything filed together: one press of File, or a whole drive clean-up. */
-  undoBatch(batch: string): Promise<{ undone: number; failed: number }>
-  undoAll(): Promise<{ undone: number; failed: number }>
+  undoBatch(batch: string): Promise<Undone>
+  undoAll(): Promise<Undone>
   /** Move a file Tidy filed into another folder, and remember files like it go there. */
   refile(entryId: string, folder: string): Promise<ActivityEntry>
   preview(folder?: string): Promise<Plan[]>
@@ -363,6 +372,8 @@ export interface TidyApi {
   onNavigate(listener: (screen: string) => void): () => void
   onDriveProgress(listener: (p: DriveProgress) => void): () => void
   onSizeProgress(listener: (p: SizeProgress) => void): () => void
-  /** How many files of the running `apply` are finished. */
+  /** How far the latest `preview` is. */
+  onPreviewProgress(listener: (p: DriveProgress) => void): () => void
+  /** How many files of the running `apply` or undo are finished. */
   onSortProgress(listener: (done: number) => void): () => void
 }

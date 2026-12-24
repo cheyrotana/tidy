@@ -14,22 +14,25 @@ import {
   XIcon
 } from '../components/icons'
 import { FolderBanner } from '../components/Banner'
+import PutBack from '../components/PutBack'
 import Scene from '../components/Scene'
-import { Button, Panel, Spinner } from '../components/ui'
+import { Button, Panel } from '../components/ui'
 import TabTiles from '../components/TabTiles'
 import WaitingList from '../components/WaitingList'
 import DriveSort from './DriveSort'
 import {
+  allSorted,
   baseName,
   errorText,
   files,
   folderOf,
+  lastSorted,
   leftAlone,
   timeAgo,
-  undoLast,
   useLive,
   BIN,
-  CTRL
+  CTRL,
+  type GoingBack
 } from '../lib'
 
 const TILES = 7
@@ -137,52 +140,35 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
   )
 }
 
-function UndoAll({ count }: { count: number }): React.JSX.Element | null {
+function UndoAll({
+  count,
+  onUndo
+}: {
+  count: number
+  onUndo: () => void
+}): React.JSX.Element | null {
   const [asking, setAsking] = useState(false)
-  const [busy, setBusy] = useState(false)
-  const [note, setNote] = useState<{ title: string; sub?: string; bad?: boolean } | null>(null)
-  const run = async (): Promise<void> => {
-    setBusy(true)
-    try {
-      const r = await window.api.undoAll()
-      setNote({
-        title: `${files(r.undone)} put back`,
-        sub: r.failed ? `${files(r.failed)} could not be put back` : undefined,
-        bad: r.failed > 0
-      })
-    } catch (e) {
-      setNote({ title: errorText(e), bad: true })
-    } finally {
-      setBusy(false)
-      setAsking(false)
-    }
-  }
+  if (!count) return null
   return (
     <>
-      {count > 0 && (
-        <Button
-          label="Undo everything"
-          size="sm"
-          icon={<UndoAllIcon />}
-          disabled={busy || asking}
-          onClick={() => {
-            setNote(null)
-            setAsking(true)
-          }}
-        />
-      )}
-      {asking ? (
+      <Button
+        label="Undo everything"
+        size="sm"
+        icon={<UndoAllIcon />}
+        disabled={asking}
+        onClick={() => setAsking(true)}
+      />
+      {asking && (
         <div className="order-last basis-full">
           <Scene
             bare
             kind="ask"
-            title={busy ? 'Putting them back' : `Put ${files(count)} back?`}
+            title={`Put ${files(count)} back?`}
             left={
               <Button
                 label="Leave them"
                 size="round"
                 icon={<XIcon />}
-                disabled={busy}
                 onClick={() => setAsking(false)}
               />
             }
@@ -190,28 +176,16 @@ function UndoAll({ count }: { count: number }): React.JSX.Element | null {
               <Button
                 label="Yes, undo all"
                 size="round"
-                icon={busy ? <Spinner /> : <CheckIcon />}
+                icon={<CheckIcon />}
                 variant="primary"
-                disabled={busy}
-                onClick={() => void run()}
+                onClick={() => {
+                  setAsking(false)
+                  onUndo()
+                }}
               />
             }
           />
         </div>
-      ) : (
-        note && (
-          <div className="order-last basis-full">
-            <Scene
-              bare
-              kind={note.bad ? 'error' : 'back'}
-              title={note.title}
-              sub={note.sub}
-              corner={
-                <Button label="Close" size="sm" icon={<XIcon />} onClick={() => setNote(null)} />
-              }
-            />
-          </div>
-        )
       )}
     </>
   )
@@ -221,12 +195,17 @@ export default function Home({
   drive,
   go,
   status,
-  sortFolder
+  sortFolder,
+  goingBack,
+  onBack
 }: {
   drive: boolean
   go: (s: Screen) => void
   status: Status | null
   sortFolder: () => void
+  /** The files being put back, or just put back. */
+  goingBack: GoingBack | null
+  onBack: (files: GoingBack | null) => void
 }): React.JSX.Element {
   const [plans] = useLive(async () =>
     (await window.api.getSettings()).autoSort ? window.api.preview() : []
@@ -244,6 +223,17 @@ export default function Home({
 
   return (
     <div className="parts flex flex-1 flex-col gap-5 pb-8">
+      {goingBack && (
+        <div className={working ? 'hidden' : 'flex flex-col gap-5'}>
+          <PutBack
+            key={goingBack.entries[0]?.id}
+            {...goingBack}
+            corner={
+              <Button label="Close" size="sm" icon={<XIcon />} onClick={() => onBack(null)} />
+            }
+          />
+        </div>
+      )}
       {!working &&
         (held?.length || sorting ? (
           <WaitingList plans={held ?? []} onSorting={setSorting} />
@@ -292,10 +282,10 @@ export default function Home({
                 label={`Put back the last ${lastBatch} (${CTRL}Z)`}
                 size="sm"
                 icon={<UndoIcon />}
-                onClick={() => void undoLast()}
+                onClick={() => void lastSorted().then(onBack)}
               />
             )}
-            <UndoAll count={status?.undoable ?? 0} />
+            <UndoAll count={status?.undoable ?? 0} onUndo={() => void allSorted().then(onBack)} />
           </div>
           <div className="border-t border-line">
             {activity?.length ? (

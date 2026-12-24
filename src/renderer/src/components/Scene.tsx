@@ -155,7 +155,8 @@ export default function Scene({
   size?: number
   title: ReactNode
   sub?: ReactNode
-  progress?: number
+  /** 0 to 1, or null when nobody knows how long it takes. */
+  progress?: number | null
   corner?: ReactNode
   left?: ReactNode
   right?: ReactNode
@@ -179,10 +180,17 @@ export default function Scene({
           {title}
         </h2>
         {progress !== undefined && (
-          <div className="mt-4 h-2 w-64 overflow-hidden rounded-full bg-field">
+          <div
+            role="progressbar"
+            aria-label="Progress"
+            aria-valuenow={progress === null ? undefined : Math.round(progress * 100)}
+            className="mt-4 h-2 w-64 overflow-hidden rounded-full bg-field"
+          >
             <div
-              className="h-full rounded-full bg-accent transition-[width]"
-              style={{ width: `${Math.min(100, progress * 100)}%` }}
+              className={`h-full rounded-full bg-accent ${
+                progress === null ? 'bar-search w-1/3' : 'transition-[width]'
+              }`}
+              style={progress === null ? undefined : { width: `${Math.min(100, progress * 100)}%` }}
             />
           </div>
         )}
@@ -203,7 +211,7 @@ export function Working({ busy }: { busy: DriveProgress }): React.JSX.Element {
     <Scene
       kind="search"
       title={`${verb} ${(total || busy.count).toLocaleString()} files`}
-      progress={total ? busy.count / total : undefined}
+      progress={total ? busy.count / total : null}
       sub={<p className="mx-auto mt-1 mb-0 h-5 max-w-[480px] truncate">{busy.folder}</p>}
     />
   )

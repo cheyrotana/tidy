@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import type { Category } from '../../shared/types'
+import type { ActivityEntry, Category, Undone } from '../../shared/types'
 
 /**
  * Loads something from the main process, and loads it again whenever Tidy reports a change.
@@ -20,6 +20,8 @@ export function useLive<T>(load: () => Promise<T>): [T | null] {
   }, [loader])
   return [value]
 }
+
+const EVERYTHING = 100_000
 
 export const isMac = navigator.userAgent.includes('Mac')
 export const BIN = isMac ? 'Trash' : 'Recycle Bin'
@@ -70,19 +72,43 @@ export function pathParts(p: string, known: Known | null): string[] {
 export const folderOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
 export const baseName = (p: string): string => p.split(sepRe).pop() ?? p
 
-export async function undoLast(): Promise<string> {
-  const recent = await window.api.activity(200)
-  const last = recent.find((e) => e.kind === 'moved' && !e.undoneAt)
-  if (!last) return 'Nothing to put back.'
-  const batch = last.batch
-    ? recent.filter((e) => e.batch === last.batch && e.kind === 'moved' && !e.undoneAt)
-    : []
-  if (batch.length > 1) {
-    const r = await window.api.undoBatch(last.batch!)
-    return `Put ${r.undone} files back where they were.${r.failed ? ` ${r.failed} had moved since and stayed.` : ''}`
+/** Files to put back, and the way to do it. */
+export interface GoingBack {
+  entries: ActivityEntry[]
+  undo: () => Promise<Undone>
+  /** Exact copies sorted along with them, which stay in the Recycle Bin. */
+  binned?: number
+}
+
+export const movedOf = (entries: ActivityEntry[]): ActivityEntry[] =>
+  entries.filter((e) => e.kind === 'moved' && !e.undoneAt)
+export const binnedOf = (entries: ActivityEntry[]): number =>
+  entries.filter((e) => e.kind === 'duplicate' || e.kind === 'trashed').length
+
+export const allSorted = async (): Promise<GoingBack> => ({
+  entries: movedOf(await window.api.activity(EVERYTHING)),
+  undo: () => window.api.undoAll()
+})
+
+export async function lastSorted(): Promise<GoingBack | null> {
+  const all = await window.api.activity(EVERYTHING)
+  const last = movedOf(all)[0]
+  if (!last) return null
+  const { batch } = last
+  if (batch) {
+    const same = all.filter((e) => e.batch === batch)
+    return {
+      entries: movedOf(same),
+      binned: binnedOf(same),
+      undo: () => window.api.undoBatch(batch)
+    }
   }
-  await window.api.undo(last.id)
-  return `Put “${baseName(last.from)}” back where it was.`
+  const undo = async (): Promise<Undone> => ({
+    undone: 1,
+    failed: 0,
+    back: [await window.api.undo(last.id)]
+  })
+  return { entries: [last], undo }
 }
 
 export function formatBytes(n: number): string {

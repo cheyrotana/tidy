@@ -13,6 +13,8 @@ import {
   XIcon
 } from '../components/icons'
 import { Blocks } from '../components/Banner'
+import PutBack from '../components/PutBack'
+import SortedTree from '../components/SortedTree'
 import Scene, { Working } from '../components/Scene'
 import { useSorting } from '../useSorting'
 import {
@@ -26,7 +28,7 @@ import {
   PickRow,
   Spinner
 } from '../components/ui'
-import { baseName, errorText, files, useLive } from '../lib'
+import { baseName, binnedOf, errorText, files, movedOf, useLive } from '../lib'
 
 type Move = Extract<Plan, { kind: 'move' }>
 
@@ -63,7 +65,6 @@ export default function DriveSort({
   const [done, setDone] = useState<ActivityEntry[] | null>(null)
   const [showSkipped, setShowSkipped] = useState(false)
   const [undoing, setUndoing] = useState(false)
-  const [undone, setUndone] = useState<{ undone: number; failed: number } | null>(null)
   const { sorting, sort } = useSorting('belt')
   const batch = done?.find((d) => d.batch)?.batch
   const working = !!(scan || busy)
@@ -71,18 +72,6 @@ export default function DriveSort({
     onWorking(working)
     return () => onWorking(false)
   }, [working, onWorking])
-
-  const undoAll = async (): Promise<void> => {
-    if (!batch) return
-    setUndoing(true)
-    try {
-      setUndone(await window.api.undoBatch(batch))
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setUndoing(false)
-    }
-  }
 
   useEffect(() => window.api.onDriveProgress((p) => setBusy(p)), [])
 
@@ -92,7 +81,7 @@ export default function DriveSort({
     setError(null)
     setScan(null)
     setDone(null)
-    setUndone(null)
+    setUndoing(false)
     setOff(new Set())
     setBusy({ stage: 'looking', count: 0 })
     try {
@@ -151,6 +140,10 @@ export default function DriveSort({
   const rootName = scan ? baseName(scan.root) || scan.root : ''
   const failed = done?.filter((d) => d.kind === 'failed').length ?? 0
 
+  const home = (
+    <Button label="Back to Home" size="sm" icon={<HomeIcon />} onClick={() => go('home')} />
+  )
+
   if (sorting)
     return (
       <>
@@ -193,41 +186,37 @@ export default function DriveSort({
 
       {busy && <Working busy={busy} />}
 
-      {done && scan && (
-        <Scene
-          kind={undone ? (undone.failed ? 'error' : 'back') : failed ? 'error' : 'done'}
-          title={
-            undone
-              ? `${files(undone.undone)} put back`
-              : failed
-                ? `${files(failed)} stuck`
-                : `${files(done.length)} sorted`
-          }
-          sub={
-            undone
-              ? undone.failed > 0 && `${files(undone.failed)} had been moved since`
-              : failed > 0 && `Open in another app? · ${files(done.length - failed)} sorted`
-          }
-          corner={
-            <>
-              {batch && !undone && (
-                <Button
-                  label={undoing ? 'Putting everything back…' : 'Undo this whole clean-up'}
-                  size="sm"
-                  icon={undoing ? <Spinner /> : <UndoAllIcon />}
-                  disabled={undoing}
-                  onClick={() => void undoAll()}
-                />
-              )}
-              <Button
-                label="Back to Home"
-                size="sm"
-                icon={<HomeIcon />}
-                onClick={() => go('home')}
-              />
-            </>
-          }
+      {done && scan && undoing && batch && (
+        <PutBack
+          entries={movedOf(done)}
+          binned={binnedOf(done)}
+          undo={() => window.api.undoBatch(batch)}
+          root={scan.root}
+          corner={home}
         />
+      )}
+      {done && scan && !undoing && (
+        <>
+          <Scene
+            kind={failed ? 'error' : 'done'}
+            title={failed ? `${files(failed)} stuck` : `${files(done.length)} sorted`}
+            sub={failed > 0 && `Open in another app? · ${files(done.length - failed)} sorted`}
+            corner={
+              <>
+                {batch && done.some((d) => d.kind === 'moved') && (
+                  <Button
+                    label="Undo this whole clean-up"
+                    size="sm"
+                    icon={<UndoAllIcon />}
+                    onClick={() => setUndoing(true)}
+                  />
+                )}
+                {home}
+              </>
+            }
+          />
+          <SortedTree entries={done} root={scan.root} />
+        </>
       )}
 
       {scan && !done && (
