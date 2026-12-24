@@ -182,6 +182,10 @@ function recorded(
   return { effects, whole: names, part }
 }
 
+/** "Pages" for /Applications/Pages.app/Contents/MacOS/Pages. */
+const appOf = (program: string): string =>
+  /([^\\/]+)\.app[\\/]/i.exec(program)?.[1] ?? path.basename(program, path.extname(program))
+
 export interface Sources {
   /** Null when Windows' records could not be read, or on a Mac: then Tidy goes by what it sees. */
   records: Records | null
@@ -213,6 +217,10 @@ export async function effectsOf(
 
   const facts = records && recorded(target, known, records, running)
   if (facts) out.push(...facts.effects)
+  else {
+    const open = running.filter((p) => inside(target, p)).map(appOf)
+    if (open.length) out.push(`Open right now: ${some(once(open))}`)
+  }
 
   let owned = !!hidden || !!facts?.part
   let holdsMany = false

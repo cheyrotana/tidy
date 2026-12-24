@@ -10,7 +10,11 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
   const [query, setQuery] = useState('')
   const [hits, setHits] = useState<SearchHit[]>([])
   const [asked, setAsked] = useState('')
-  const [info, setInfo] = useState<{ indexed: number; building: boolean } | null>(null)
+  const [info, setInfo] = useState<{
+    indexed: number
+    building: boolean
+    full: boolean
+  } | null>(null)
   const [at, setAt] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const input = useRef<HTMLInputElement>(null)
@@ -23,7 +27,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
       setAsked(query)
       if (!live) return
       setHits(r.hits)
-      setInfo({ indexed: r.indexed, building: r.building })
+      setInfo({ indexed: r.indexed, building: r.building, full: r.full })
       setAt(0)
     }, 120)
     return () => {
@@ -116,7 +120,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
         </ul>
         <p className="m-0 border-t border-line px-5 py-2 text-[12.5px] text-muted">
           {info
-            ? `${info.indexed.toLocaleString()} files${info.building ? ', still reading…' : ''} ·`
+            ? `${info.full ? 'First ' : ''}${info.indexed.toLocaleString()} files${info.building ? ', still reading…' : ''} ·`
             : ''}{' '}
           {isMac ? '⌘⌥F' : 'Ctrl+Alt+F'}
         </p>

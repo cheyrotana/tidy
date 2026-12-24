@@ -19,10 +19,12 @@ import {
   CATEGORY_OPTIONS,
   categoryLabel,
   errorText,
+  files,
   folderOf,
   pathParts,
   splitList,
   useKnown,
+  useLive,
   BIN
 } from '../lib'
 import { COLOR, folderColor } from '../fileColors'
@@ -464,6 +466,7 @@ export default function Rules(): React.JSX.Element {
   const tokens = useMemo(() => info?.tokens ?? [], [info])
   const [rules, setRules] = useState<Rule[] | null>(null)
   const [watched, setWatched] = useState<string[]>([])
+  const [waiting] = useLive(() => window.api.preview())
   const [open, setOpen] = useState<string | null>(null)
   // Edited but not yet saved.
   const [pending, setPending] = useState(false)
@@ -579,6 +582,7 @@ export default function Rules(): React.JSX.Element {
         <ol ref={list} className="m-0 flex list-none flex-col gap-1 p-0">
           {rules.map((r, i) => {
             const errs = errors[r.id] ?? {}
+            const caught = (waiting ?? []).filter((p) => p.ruleId === r.id).map((p) => p.file.name)
             const bad = Object.keys(errs).length > 0
             const s = summary(r, info?.folders ?? null)
             const isOpen = open === r.id
@@ -675,6 +679,19 @@ export default function Rules(): React.JSX.Element {
                       )}
                     </span>
                   </span>
+                  {caught.length > 0 && (
+                    <span
+                      aria-label={`${files(caught.length)} waiting`}
+                      data-tip={
+                        caught.slice(0, 5).join(', ') +
+                        (caught.length > 5 ? ` and ${caught.length - 5} more` : '')
+                      }
+                      className="flex shrink-0 items-center gap-1.5 text-[13px] font-bold text-muted tabular-nums"
+                    >
+                      <FileTile name={caught[0]} size={20} />
+                      {caught.length.toLocaleString()}
+                    </span>
+                  )}
                   {isOpen && (
                     <Button
                       variant="danger"

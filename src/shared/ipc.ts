@@ -36,6 +36,8 @@ export const CHANNELS: Record<Invokable, string> = {
   exportSizes: 'tidy:export-sizes',
   scanDrive: 'tidy:scan-drive',
   scanSpace: 'tidy:scan-space',
+  stopScan: 'tidy:stop-scan',
+  look: 'tidy:look',
   search: 'tidy:search',
   openFile: 'tidy:open-file',
   removeFolders: 'tidy:remove-folders',

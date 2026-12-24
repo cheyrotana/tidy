@@ -3,6 +3,7 @@ import type { Status } from '../../../shared/types'
 import { baseName, CTRL, isMac, useLive } from '../lib'
 import { FolderGlyph } from './FileTile'
 import { DownloadIcon, HelpIcon, PauseIcon, PlayIcon, RefreshIcon, SearchIcon } from './icons'
+import { driveStage, spaceBusy } from '../scans'
 import { useSizeScan } from '../sizeScan'
 import { Button, Spinner } from './ui'
 
@@ -43,7 +44,11 @@ export default function Sidebar({
   search: () => void
   help: () => void
 }): React.JSX.Element {
-  const scanning = useSizeScan().queue.length > 0
+  const sizing = useSizeScan().queue.length > 0
+  const clearing = !!spaceBusy.use()
+  const looking = driveStage.use().at === 'looking'
+  const scanning = (page: Screen): boolean =>
+    page === 'space' ? sizing || clearing : page === 'home' && looking
   const [shelves] = useLive(() => window.api.shelves())
   const [version] = useLive(() => window.api.version())
   const update = version?.next
@@ -93,7 +98,7 @@ export default function Sidebar({
               className="nav-item"
             >
               {p.label}
-              {p.screen === 'space' && scanning && (
+              {scanning(p.screen) && (
                 <span role="status" aria-label="Scanning drives" className="ml-auto flex">
                   <Spinner />
                 </span>

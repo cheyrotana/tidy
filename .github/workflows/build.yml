@@ -4,29 +4,31 @@ on:
   push:
     branches: [main]
     tags: ['v*']
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  build:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - os: windows-latest
-            name: windows
-            script: build:win
-            files: |
-              dist/*-setup.exe
-              dist/*-setup.exe.blockmap
-              dist/latest.yml
-          - os: macos-latest
-            name: mac
-            script: build:mac
-            files: dist/*.dmg
-    runs-on: ${{ matrix.os }}
+  draft:
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
+      - uses: actions/checkout@v4
+      - name: Check the tag matches the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - name: Make the draft release, unless a rerun finds it there
+        run: |
+          gh release view "$GITHUB_REF_NAME" ||
+            gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Tidy ${GITHUB_REF_NAME#v}" --generate-notes
+
+  build-windows:
+    runs-on: windows-latest
+    steps: &build
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -35,17 +37,28 @@ jobs:
       - run: npm ci
       - run: npm run typecheck
       - run: npm test
-      - run: npm run ${{ matrix.script }} -- --publish never
+      - run: npm run ${{ runner.os == 'Windows' && 'build:win' || 'build:mac' }} -- --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: tidy-${{ matrix.name }}
-          path: ${{ matrix.files }}
+          name: tidy-${{ runner.os }}
+          path: |
+            dist/*-setup.exe
+            dist/*-setup.exe.blockmap
+            dist/latest.yml
+            dist/*.dmg
           if-no-files-found: error
 
+  build-mac:
+    runs-on: macos-latest
+    steps: *build
+
   try-windows:
-    needs: build
+    needs: [build-windows, draft]
+    if: ${{ !cancelled() && needs.build-windows.result == 'success' && needs.draft.result != 'failure' }}
     runs-on: windows-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -53,7 +66,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: tidy-windows
+          name: tidy-Windows
           path: files
       - name: Install and use the app
         shell: pwsh
@@ -67,9 +80,16 @@ jobs:
         with:
           name: window-windows
           path: window.png
+      - name: Add it to the draft release
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: gh release upload "$GITHUB_REF_NAME" files/* --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
 
   try-mac:
-    needs: build
+    needs: [build-mac, draft]
+    if: ${{ !cancelled() && needs.build-mac.result == 'success' && needs.draft.result != 'failure' }}
     strategy:
       fail-fast: false
       matrix:
@@ -80,6 +100,8 @@ jobs:
             arch: x64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -87,7 +109,7 @@ jobs:
           node-version: 22
       - uses: actions/download-artifact@v4
         with:
-          name: tidy-mac
+          name: tidy-macOS
           path: files
       - name: Install and use the app
         run: |
@@ -101,22 +123,8 @@ jobs:
         with:
           name: window-mac-${{ matrix.arch }}
           path: window.png
-
-  release:
-    if: github.ref_type == 'tag'
-    needs: [build, try-windows, try-mac]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
-        with:
-          path: files
-          pattern: tidy-*
-          merge-multiple: true
-      - name: Check the tag matches the version in package.json
-        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
-      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Tidy ${GITHUB_REF_NAME#v}" --generate-notes
+      - name: Add it to the draft release
+        if: github.ref_type == 'tag'
+        run: gh release upload "$GITHUB_REF_NAME" files/*-${{ matrix.arch }}.dmg --clobber
         env:
           GH_TOKEN: ${{ github.token }}

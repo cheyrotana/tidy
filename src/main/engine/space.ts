@@ -26,7 +26,8 @@ function keepOrder(rootOf: (f: FileInfo) => string): (a: FileInfo, b: FileInfo) 
 export async function findDuplicates(
   rootOf: (f: FileInfo) => string,
   files: FileInfo[],
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<SpaceScan['duplicates']> {
   const bySize = new Map<number, FileInfo[]>()
   for (const f of files) {
@@ -40,7 +41,8 @@ export async function findDuplicates(
   for (const group of candidates) {
     const byHash = new Map<string, FileInfo[]>()
     for (const f of group) {
-      const h = await hashFile(f.path).catch(() => null)
+      signal?.throwIfAborted()
+      const h = await hashFile(f.path, signal).catch(() => null)
       done++
       if (done % 20 === 0) onProgress?.(done, total)
       if (h) byHash.set(h, [...(byHash.get(h) ?? []), f])

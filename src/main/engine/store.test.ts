@@ -52,6 +52,28 @@ describe('the list of sorted files', () => {
   })
 })
 
+describe('a sort that is cut off', () => {
+  it('is still in the list, down to the last whole line', async () => {
+    const store = new Store(dir, known)
+    const [a, b] = sort('x', 2)
+    store.log(a)
+    store.log(b)
+    store.wentBack({ ...a, undoneAt: 5, from: 'back' }, 7)
+    await store.flush()
+    writeFileSync(path.join(dir, 'activity.journal'), '{"entry":{"id":"cut', { flag: 'a' })
+    expect(readdirSync(dir)).not.toContain('activity.json')
+    const after = new Store(dir, known)
+    expect(after.entries().map((e) => [e.id, e.from, e.undoneAt])).toEqual([
+      ['x-1', 'a1', undefined],
+      ['x-0', 'back', 5]
+    ])
+    expect(after.isKept({ path: 'back', bornMs: 7 })).toBe(true)
+    await after.saveActivity()
+    expect(readdirSync(dir)).toEqual(['activity.json'])
+    expect(new Store(dir, known).entries()).toHaveLength(2)
+  })
+})
+
 describe('damaged files', () => {
   it('brings back the last good settings and keeps the damaged file', async () => {
     const first = new Store(dir, known)

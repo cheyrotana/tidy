@@ -496,13 +496,11 @@ export default function SettingsScreen(): React.JSX.Element {
           count={settings.learned.length}
           open={() => open('learned')}
         />
-        {!isMac && (
-          <Switch
-            title="Read pictures and scans"
-            on={settings.readScans}
-            set={(v) => void set('readScans', v)}
-          />
-        )}
+        <Switch
+          title="Read pictures and scans"
+          on={settings.readScans}
+          set={(v) => void set('readScans', v)}
+        />
         <Switch
           title="Clear file names"
           hint="chapter_3 (1).pdf becomes Chapter 3 – Routing Protocols.pdf"

@@ -1,18 +1,19 @@
 import type { Learned } from '../../shared/types'
+import { isUnspaced, spaced } from './words'
 
 const STOP = new Set(
-  'the a an and or of for to in on at by with from new final copy draft version file document scan img image photo page part week'.split(
+  'វិទ្យា មេរៀន រៀន កិច្ចការ ផ្ទះ លំហាត់ ឯកសារ the a an and or of for to in on at by with from new final copy draft version file document scan img image photo page part week'.split(
     ' '
   )
 )
 
 export function nameWords(fileName: string): string[] {
   const base = fileName.replace(/\.[a-z0-9]{1,8}$/i, '')
-  const words = base
+  const words = spaced(base)
     .toLowerCase()
-    .replace(/(\p{L})(\p{N})/gu, '$1 $2')
+    .replace(/([\p{L}\p{M}])(\p{N})/gu, '$1 $2')
     .replace(/(\p{N})(\p{L})/gu, '$1 $2')
-    .split(/[^\p{L}]+/u)
+    .split(/[^\p{L}\p{M}]+/u)
     .filter((w) => w.length >= 3 && !STOP.has(w))
   return [...new Set(words)]
 }
@@ -47,7 +48,7 @@ export function recall(list: Learned[], fileName: string): Learned | null {
   let best: { l: Learned; score: number } | null = null
   for (const l of list) {
     const shared = l.words.filter((w) => words.has(w))
-    const strong = shared.filter((w) => w.length >= 5).length
+    const strong = shared.filter((w) => w.length >= 5 || isUnspaced(w)).length
     const score = shared.length * 2 + strong
     const enough =
       shared.length >= 2 ||

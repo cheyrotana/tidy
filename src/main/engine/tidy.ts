@@ -57,7 +57,7 @@ const MINUTE = 60 * 1000
 const HOUR = 60 * MINUTE
 const MB = 1024 * 1024
 const LOOK_FOR = 20_000
-const SAVE_EVERY = 200
+const REFRESH = 10 * MINUTE
 
 export interface TidyDeps {
   known: KnownFolders
@@ -172,6 +172,7 @@ export class Tidy {
   /** App save folder -> the watched folder it sits in. */
   private appParent = new Map<string, string>()
   private ready: boolean
+  private stopped = false
   readonly search: SearchIndex
 
   constructor(
@@ -209,6 +210,9 @@ export class Tidy {
     this.configure()
     if (this.store.trouble) this.deps.notify('Tidy', this.store.trouble)
     void this.dropMissing()
+      .then(() => this.offerArrived(this.store.seenAt))
+      .catch((e) => console.error('Could not look for new files', e))
+      .finally(() => this.seen())
     // Rules with "older than N days" are checked a minute after start, then hourly.
     const sweep = (): void => void this.sweepAgeRules()
     const read = (): void => {
@@ -217,9 +221,42 @@ export class Tidy {
     this.sweepTimers = [
       setTimeout(sweep, 60_000),
       setInterval(sweep, HOUR),
+      setInterval(() => this.seen(), 5 * MINUTE),
       setTimeout(read, 30_000),
       setInterval(read, 6 * HOUR)
     ]
+  }
+
+  private seen(): void {
+    if (this.stopped) return
+    this.store.seen(this.now()).catch((e) => console.error('Could not save the time', e))
+  }
+
+  /** Files that landed in a watched folder while Tidy was closed wait for a yes. */
+  private async offerArrived(since: number | undefined): Promise<void> {
+    if (!since || !this.sorting()) return
+    let found = 0
+    for (const { dir, home } of this.waitingIn()) {
+      for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
+        const full = path.join(dir, name)
+        const st = await fs.stat(full).catch(() => null)
+        if (!st?.isFile() || Math.max(st.birthtimeMs, st.ctimeMs) <= since) continue
+        const file = await this.infoFor(full, home)
+        if (!file || this.inboxItems.has(key(full)) || this.store.isLeft(file)) continue
+        const plan = await this.decide(file, 'new')
+        if (plan.kind === 'none' || this.working.has(key(full))) continue
+        this.inboxItems.set(key(full), { plan, addedAt: this.now(), origin: 'new' })
+        found++
+      }
+    }
+    if (!found) return
+    this.saveInbox()
+    if (this.settings.notify)
+      this.deps.notify(
+        'Tidy',
+        `${found} file${found === 1 ? '' : 's'} arrived while Tidy was closed`
+      )
+    this.deps.changed()
   }
 
   private async readForSearch(): Promise<void> {
@@ -247,8 +284,11 @@ export class Tidy {
     )
   }
 
-  find(query: string): { hits: SearchHit[]; indexed: number; building: boolean } {
+  find(query: string): { hits: SearchHit[]; indexed: number; building: boolean; full: boolean } {
+    if (this.ready && this.now() - this.search.builtAt > REFRESH)
+      void this.readForSearch().catch((e) => console.error('Could not read files', e))
     return {
+      full: this.search.full,
       hits: this.search.search(query),
       indexed: this.search.size,
       building: this.search.building
@@ -256,10 +296,14 @@ export class Tidy {
   }
 
   async stop(): Promise<void> {
+    if (this.stopped) return
     this.watcher.close()
     this.sweepTimers.forEach(clearTimeout)
     if (this.noteTimer) clearTimeout(this.noteTimer)
+    this.search.close()
     await this.turn
+    this.seen()
+    this.stopped = true
     await Promise.all([this.store.flush(), this.search.flush()])
   }
 
@@ -439,11 +483,13 @@ export class Tidy {
   /** Look through a whole drive and say where everything on it would go. Moves nothing. */
   async scanDrive(
     root: string,
-    progress: (p: DriveProgress) => void = () => {}
+    progress: (p: DriveProgress) => void = () => {},
+    signal?: AbortSignal
   ): Promise<DriveScan> {
     root = path.resolve(root)
     await this.namesToSort(root)
     const map = await walkDrive(root, {
+      signal,
       onProgress: (count, folder) => progress({ stage: 'looking', count, folder })
     })
     const index = indexDrive(map, this.settings.topics, this.settings.types)
@@ -453,9 +499,13 @@ export class Tidy {
       index,
       this.settings.types,
       (f) => this.store.isKept(f) || builtInSkip(f, this.settings) !== null,
-      (count, total) => progress({ stage: 'reading', count, total })
+      (count, total) => progress({ stage: 'reading', count, total }),
+      signal
     )
-    for (let i = 0; i < plans.length; i++) plans[i] = await this.renamed(plans[i])
+    for (let i = 0; i < plans.length; i++) {
+      signal?.throwIfAborted()
+      plans[i] = await this.renamed(plans[i])
+    }
     const watch = [
       root,
       ...map.folders.filter((f) => f.depth === 1 && isDump(f.name)).map((f) => f.path)
@@ -473,7 +523,8 @@ export class Tidy {
   /** Find space to free: in the watched folders (root null), or a drive or folder. */
   async scanSpace(
     root: string | null,
-    progress: (p: DriveProgress) => void = () => {}
+    progress: (p: DriveProgress) => void = () => {},
+    signal?: AbortSignal
   ): Promise<SpaceScan> {
     const all = root ? [path.resolve(root)] : this.watchedFolders()
     const roots = all.filter(
@@ -488,6 +539,7 @@ export class Tidy {
     const rootByFile = new Map<string, string>()
     for (const r of roots) {
       const map = await walkDrive(r, {
+        signal,
         onProgress: (count, folder) => progress({ stage: 'looking', count, folder })
       })
       for (const f of map.files) {
@@ -499,8 +551,11 @@ export class Tidy {
       empty.push(...findEmpty(map))
     }
     const rootOf = (f: FileInfo): string => rootByFile.get(f.path) ?? roots[0]
-    const duplicates = await findDuplicates(rootOf, files, (count, total) =>
-      progress({ stage: 'comparing', count, total })
+    const duplicates = await findDuplicates(
+      rootOf,
+      files,
+      (count, total) => progress({ stage: 'comparing', count, total }),
+      signal
     )
     const copies = new Set(duplicates.flatMap((d) => d.extra.map((f) => f.path)))
     return {
@@ -865,12 +920,13 @@ export class Tidy {
         if (plan.ruleId === BUILT_IN.drive || plan.ruleId === BUILT_IN.gather) this.drives.clear()
         if (this.inboxItems.delete(k)) wasWaiting = true
         done.push(entry)
+        this.store.log(entry)
       } finally {
         this.working.delete(k)
         onProgress?.(i + 1)
       }
     }
-    await this.store.add(done)
+    if (done.length) await this.store.saveActivity()
     if (wasWaiting) this.saveInbox()
     const chosen = plans.filter(
       (p) =>
@@ -904,7 +960,8 @@ export class Tidy {
     const { to } = entry
     const undone = await this.executor.undo(entry)
     this.placed.set(key(undone.from), this.now())
-    if (to) this.search.moved(to, undone.from)
+    if (entry.kind === 'duplicate') void this.search.add(undone.from)
+    else if (to) this.search.moved(to, undone.from)
     const st = await fs.stat(undone.from).catch(() => null)
     this.store.wentBack(undone, st?.birthtimeMs)
     return undone
@@ -955,7 +1012,9 @@ export class Tidy {
   }
 
   private undoable(): ActivityEntry[] {
-    return this.store.entries(Infinity).filter((e) => e.kind === 'moved' && !e.undoneAt)
+    return this.store
+      .entries(Infinity)
+      .filter((e) => (e.kind === 'moved' || e.kind === 'duplicate') && !e.undoneAt)
   }
 
   private async undoEntries(
@@ -967,7 +1026,6 @@ export class Tidy {
     for (const entry of entries) {
       try {
         back.push(await this.putBack(entry))
-        if (back.length % SAVE_EVERY === 0) await this.store.saveActivity()
       } catch {
         failed++
       }
@@ -978,7 +1036,7 @@ export class Tidy {
     for (const e of back) if (e.made) await this.executor.clearEmpty(e)
     this.deps.changed()
     // Moved twice: only where it ended up counts.
-    const left = new Set(back.map((e) => key(e.to ?? '')))
+    const left = new Set(back.filter((e) => e.kind === 'moved').map((e) => key(e.to ?? '')))
     return { undone: back.length, failed, back: back.filter((e) => !left.has(key(e.from))) }
   }
 

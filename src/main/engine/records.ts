@@ -125,8 +125,17 @@ export async function readRecords(): Promise<Records | null> {
   }
 }
 
+const onMac = (): Promise<string> =>
+  new Promise((done) =>
+    execFile('/bin/ps', ['-axo', 'comm='], { timeout: 5_000 }, (error, stdout) =>
+      done(error ? '' : stdout)
+    )
+  )
+
 export const runningPrograms = async (): Promise<string[]> =>
-  ((await ask(RUNNING)) ?? '').split(/\r?\n/).filter(Boolean)
+  ((process.platform === 'darwin' ? await onMac() : await ask(RUNNING)) ?? '')
+    .split(/\r?\n/)
+    .filter(Boolean)
 
 const FRESH = 5 * 60_000
 let last: { at: number; records: Promise<Records | null> } | null = null

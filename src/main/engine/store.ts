@@ -91,6 +91,7 @@ interface WaitingFile {
   waiting: InboxItem[]
   /** Files the user chose to leave where they are. */
   left: Mark[]
+  seenAt?: number
 }
 
 /** Settings, the activity log and the waiting files, as JSON in the app's data folder. */
@@ -98,6 +99,9 @@ export class Store {
   private settingsFile: string
   private settingsBackup: string
   private activityFile: string
+  /** Each move as it happens, so a crash in the middle of a sort loses none of them. */
+  private journalFile: string
+  private journal = ''
   private waitingFile: string
   settings: Settings
   /** No settings file yet: Tidy has never been set up on this computer. */
@@ -109,12 +113,15 @@ export class Store {
   private kept: Marks
   private left: Marks
   waiting: InboxItem[]
+  /** When Tidy was last running. */
+  seenAt?: number
   private saving: Promise<void> = Promise.resolve()
 
   constructor(dir: string, known: KnownFolders) {
     this.settingsFile = path.join(dir, 'settings.json')
     this.settingsBackup = path.join(dir, 'settings.backup.json')
     this.activityFile = path.join(dir, 'activity.json')
+    this.journalFile = path.join(dir, 'activity.journal')
     this.waitingFile = path.join(dir, 'waiting.json')
     const trouble: string[] = []
 
@@ -141,10 +148,12 @@ export class Store {
     this.activity = Array.isArray(entries) ? entries : []
     this.byId = new Map(this.activity.map((e) => [e.id, e]))
     this.kept = new Marks(kept, MAX_KEPT)
+    this.readJournal()
 
     const held = readJson<WaitingFile>(this.waitingFile)
     this.waiting =
       held.state === 'ok' && Array.isArray(held.value.waiting) ? held.value.waiting : []
+    this.seenAt = held.state === 'ok' ? held.value.seenAt : undefined
     this.left = new Marks(held.state === 'ok' ? held.value.left : [], MAX_LEFT)
     this.trouble = trouble.length ? trouble.join('. ') : null
   }
@@ -181,14 +190,68 @@ export class Store {
 
   saveActivity(): Promise<void> {
     this.trim()
-    return this.queue(() =>
-      writeJson(this.activityFile, { entries: this.activity, kept: this.kept.list() })
-    )
+    return this.queue(async () => {
+      await writeJson(this.activityFile, { entries: this.activity, kept: this.kept.list() })
+      await fs.rm(this.journalFile, { force: true })
+    })
+  }
+
+  private readJournal(): void {
+    let text: string
+    try {
+      text = readFileSync(this.journalFile, 'utf8')
+    } catch {
+      return
+    }
+    for (const line of text.split('\n').filter(Boolean)) {
+      try {
+        const { entry, kept } = JSON.parse(line) as { entry: ActivityEntry; kept?: Mark }
+        const had = this.byId.get(entry.id)
+        if (!had) this.push(entry)
+        else if (entry.undoneAt || !had.undoneAt) Object.assign(had, entry)
+        if (kept) this.kept.add(kept)
+      } catch {
+        // The last line can be cut short when the power goes.
+      }
+    }
+  }
+
+  private note(entry: ActivityEntry, kept?: Mark): void {
+    const idle = !this.journal
+    this.journal += JSON.stringify({ entry, kept }) + '\n'
+    if (!idle) return
+    this.queue(async () => {
+      const lines = this.journal
+      this.journal = ''
+      await fs.mkdir(path.dirname(this.journalFile), { recursive: true })
+      const file = await fs.open(this.journalFile, 'a')
+      try {
+        await file.appendFile(lines)
+        await file.datasync()
+      } finally {
+        await file.close()
+      }
+    }).catch((e) => console.error('Could not note a move', e))
+  }
+
+  private push(entry: ActivityEntry): void {
+    this.activity.push(entry)
+    this.byId.set(entry.id, entry)
+  }
+
+  /** One file of a sort that is still going. Call `saveActivity` at the end of it. */
+  log(entry: ActivityEntry): void {
+    this.push(entry)
+    this.note(entry)
   }
 
   private saveWaiting(): Promise<void> {
     return this.queue(() =>
-      writeJson(this.waitingFile, { waiting: this.waiting, left: this.left.list() })
+      writeJson(this.waitingFile, {
+        waiting: this.waiting,
+        left: this.left.list(),
+        seenAt: this.seenAt
+      })
     )
   }
 
@@ -197,9 +260,18 @@ export class Store {
     return this.saveWaiting()
   }
 
+  seen(at: number): Promise<void> {
+    this.seenAt = at
+    return this.saveWaiting()
+  }
+
   leave(files: FileAt[]): Promise<void> {
     for (const f of files) this.left.add({ path: f.path, born: f.bornMs })
     return this.saveWaiting()
+  }
+
+  isLeft(file: FileAt): boolean {
+    return this.left.has(file)
   }
 
   leftAlone(): Mark[] {
@@ -216,10 +288,7 @@ export class Store {
 
   add(entries: ActivityEntry[]): Promise<void> {
     if (!entries.length) return Promise.resolve()
-    for (const e of entries) {
-      this.activity.push(e)
-      this.byId.set(e.id, e)
-    }
+    entries.forEach((e) => this.push(e))
     return this.saveActivity()
   }
 
@@ -227,7 +296,9 @@ export class Store {
   wentBack(entry: ActivityEntry, born?: number): void {
     const had = this.byId.get(entry.id)
     if (had) Object.assign(had, entry)
-    this.kept.add({ path: entry.from, born })
+    const mark = { path: entry.from, born }
+    this.kept.add(mark)
+    this.note(entry, mark)
   }
 
   isKept(file: FileAt): boolean {

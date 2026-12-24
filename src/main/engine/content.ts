@@ -1,3 +1,4 @@
+import { spaced } from './words'
 import { promises as fs } from 'original-fs'
 import { strFromU8, unzipSync } from 'fflate'
 import type { WordList } from '../../shared/types'
@@ -33,6 +34,8 @@ export const DEFAULT_TYPES: WordList[] = [
 export const READABLE = new Set(['pdf', 'docx', 'pptx', 'xlsx', 'txt', 'md', 'csv', 'ipynb', 'zip'])
 
 const MAX_TEXT = 12_000
+// Enough to get past a cover, a contents list and a foreword.
+const PDF_PAGES = 10
 
 /** The text at the start of a document: the first pages of a PDF, the body of an Office file. */
 export const canRead = (ext: string): boolean =>
@@ -75,7 +78,7 @@ export async function readHere(filePath: string, ext: string): Promise<string> {
       const { getDocumentProxy } = await import('unpdf')
       const pdf = await getDocumentProxy(data)
       let text = ''
-      for (let i = 1; i <= Math.min(pdf.numPages, 3) && text.length < MAX_TEXT; i++) {
+      for (let i = 1; i <= Math.min(pdf.numPages, PDF_PAGES) && text.length < MAX_TEXT; i++) {
         const content = await (await pdf.getPage(i)).getTextContent()
         text +=
           content.items
@@ -123,11 +126,11 @@ const partNo = (n: string): number => Number(/(\d+)\.xml$/.exec(n)?.[1] ?? 0)
 /** Lower case, punctuation to spaces, and "Lab3"/"Assignment2" split into words. */
 export const norm = (s: string): string =>
   ' ' +
-  s
+  spaced(s)
     .toLowerCase()
-    .replace(/(\p{L})(\p{N})/gu, '$1 $2')
+    .replace(/([\p{L}\p{M}])(\p{N})/gu, '$1 $2')
     .replace(/(\p{N})(\p{L})/gu, '$1 $2')
-    .replace(/[^\p{L}\p{N}+]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}+]+/gu, ' ')
     .replace(/\s+/g, ' ') +
   ' '
 

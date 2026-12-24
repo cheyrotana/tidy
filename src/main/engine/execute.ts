@@ -20,9 +20,12 @@ const exists = async (p: string): Promise<boolean> =>
     () => false
   )
 
-export async function hashFile(p: string): Promise<string> {
+export async function hashFile(p: string, signal?: AbortSignal): Promise<string> {
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(p)) hash.update(chunk as Buffer)
+  for await (const chunk of createReadStream(p)) {
+    signal?.throwIfAborted()
+    hash.update(chunk as Buffer)
+  }
   return hash.digest('hex')
 }
 
@@ -173,11 +176,10 @@ export class Executor {
 
   /** Puts a moved file back where it was. The entry is returned with undoneAt set. */
   async undo(entry: ActivityEntry): Promise<ActivityEntry> {
+    if (entry.kind === 'duplicate' && entry.to) return this.copyBack(entry, entry.to)
     if (entry.kind !== 'moved' || !entry.to) {
       throw new Error(
-        entry.kind === 'trashed' || entry.kind === 'duplicate'
-          ? `Restore it from the ${BIN}.`
-          : 'This cannot be undone.'
+        entry.kind === 'trashed' ? `Restore it from the ${BIN}.` : 'This cannot be undone.'
       )
     }
     if (entry.undoneAt) return entry
@@ -191,6 +193,22 @@ export class Executor {
     }
     await this.clearEmpty(entry)
     return { ...entry, undoneAt: this.deps.now(), from: back }
+  }
+
+  /** An exact copy went to the bin: the one that stayed is copied to where it was. */
+  private async copyBack(entry: ActivityEntry, twin: string): Promise<ActivityEntry> {
+    if (entry.undoneAt) return entry
+    const st = await fs.stat(twin).catch(() => null)
+    if (!st || st.size !== entry.size || st.mtimeMs > entry.at)
+      throw new Error(`The copy that stayed has changed. Restore this one from the ${BIN}.`)
+    try {
+      await fs.mkdir(path.dirname(entry.from), { recursive: true })
+      const back = await freeName(entry.from)
+      await fs.copyFile(twin, back, fs.constants.COPYFILE_EXCL)
+      return { ...entry, undoneAt: this.deps.now(), from: back }
+    } catch (e) {
+      throw new Error(message(e), { cause: e })
+    }
   }
 
   /** Takes away the folders that were made for this file, as far as they are empty now. */

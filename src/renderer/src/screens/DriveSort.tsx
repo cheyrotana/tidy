@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useState } from 'react'
-import type { ActivityEntry, DriveProgress, DriveScan, Plan } from '../../../shared/types'
+import { useEffect, useLayoutEffect, useState } from 'react'
+import type { Plan } from '../../../shared/types'
 import type { Screen } from '../../../shared/ipc'
 import { FileTile } from '../components/FileTile'
 import {
@@ -16,6 +16,7 @@ import { Blocks } from '../components/Banner'
 import PutBack from '../components/PutBack'
 import SortedTree from '../components/SortedTree'
 import Scene, { Working } from '../components/Scene'
+import { driveError, driveOff, driveStage, lookThroughDrive } from '../scans'
 import { useSorting } from '../useSorting'
 import {
   ActionBar,
@@ -46,11 +47,17 @@ function under(root: string, p: string): string {
 }
 const dirOf = (p: string): string => p.replace(/[\\/][^\\/]*$/, '')
 
-type Stage =
-  | { at: 'start' }
-  | { at: 'looking'; progress: DriveProgress }
-  | { at: 'choosing' | 'sorting'; scan: DriveScan }
-  | { at: 'sorted' | 'undoing'; scan: DriveScan; done: ActivityEntry[] }
+function byFolder(plans: Plan[]): [string, Move[]][] {
+  const by = new Map<string, Move[]>()
+  for (const p of plans) {
+    if (p.kind !== 'move') continue
+    const d = dirOf(p.to)
+    const list = by.get(d)
+    if (list) list.push(p)
+    else by.set(d, [p])
+  }
+  return [...by.entries()].sort((a, b) => b[1].length - a[1].length)
+}
 
 export default function DriveSort({
   go,
@@ -59,12 +66,20 @@ export default function DriveSort({
   go: (s: Screen) => void
   onWorking: (working: boolean) => void
 }): React.JSX.Element {
-  const [stage, setStage] = useState<Stage>({ at: 'start' })
+  const stage = driveStage.use()
+  const setStage = driveStage.set
+  useEffect(
+    () => () =>
+      driveStage.set((s) => (s.at === 'sorted' || s.at === 'undoing' ? { at: 'start' } : s)),
+    []
+  )
   const scan = 'scan' in stage ? stage.scan : null
   const done = 'done' in stage ? stage.done : null
   const filing = stage.at === 'sorting'
-  const [error, setError] = useState<string | null>(null)
-  const [off, setOff] = useState<Set<string>>(new Set())
+  const error = driveError.use()
+  const setError = driveError.set
+  const off = driveOff.use()
+  const setOff = driveOff.set
   const [status] = useLive(() => window.api.status())
   const autoSort = !!status?.autoSort
   const [wantWatch, setWatch] = useState(true)
@@ -80,28 +95,10 @@ export default function DriveSort({
 
   const start = async (): Promise<void> => {
     const root = await window.api.pickFolder()
-    if (!root) return
-    setError(null)
-    setOff(new Set())
-    const looking = (progress: DriveProgress): void => setStage({ at: 'looking', progress })
-    looking({ stage: 'looking', count: 0 })
-    try {
-      setStage({ at: 'choosing', scan: await window.api.scanDrive(root, looking) })
-    } catch (e) {
-      setError(errorText(e))
-      setStage({ at: 'start' })
-    }
+    if (root) await lookThroughDrive(root)
   }
 
-  const groups = useMemo(() => {
-    const by = new Map<string, Move[]>()
-    for (const p of scan?.plans ?? []) {
-      if (p.kind !== 'move') continue
-      const d = dirOf(p.to)
-      by.set(d, [...(by.get(d) ?? []), p])
-    }
-    return [...by.entries()].sort((a, b) => b[1].length - a[1].length)
-  }, [scan])
+  const groups = byFolder(scan?.plans ?? [])
   const chosen = groups.flatMap(([, ms]) => ms).filter((m) => !off.has(m.file.path))
 
   const toggle = (paths: string[], on: boolean): void => {
@@ -183,7 +180,10 @@ export default function DriveSort({
 
       {error && <Notice tone="bad">{error}</Notice>}
 
-      {stage.at === 'looking' && <Working busy={stage.progress} />}
+      {stage.at === 'looking' && (
+        <Working busy={stage.progress} onStop={() => void window.api.stopScan('drive')} />
+      )}
+      {filing && <Scene kind="search" title="Sorting" progress={null} />}
 
       {done && scan && stage.at === 'undoing' && batch && (
         <PutBack
@@ -217,7 +217,7 @@ export default function DriveSort({
         />
       )}
 
-      {scan && !done && (
+      {scan && stage.at === 'choosing' && (
         <>
           {skipped.length > 0 && (
             <Notice
@@ -249,7 +249,10 @@ export default function DriveSort({
             </Notice>
           )}
           {scan.partial && (
-            <Notice>Only the first 150,000 files were looked at. Run it again for the rest.</Notice>
+            <Notice>
+              Only the first {scan.files.toLocaleString()} files were looked at. Run it again for
+              the rest.
+            </Notice>
           )}
 
           {groups.length === 0 ? (

@@ -1,3 +1,5 @@
+import { spaced } from './words'
+
 export type Words = Map<string, number>
 
 export interface Example {
@@ -20,7 +22,7 @@ const FILLER = new Set(
 
 export function wordsOf(text: string, limit = 400): Words {
   const counts: Words = new Map()
-  for (const w of text
+  for (const w of spaced(text)
     .toLowerCase()
     .normalize('NFKC')
     .match(/[\p{L}\p{M}]{3,}/gu) ?? [])

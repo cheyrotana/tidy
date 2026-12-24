@@ -14,17 +14,26 @@ import {
 } from 'electron'
 import { existsSync, readFileSync, statSync } from 'original-fs'
 import { access, constants, readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
-import { dirname, join, resolve, sep } from 'node:path'
+import { basename, dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
 import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
-import type { DriveProgress, Plan, Rule, Settings, Suggestion } from '../shared/types'
-import { setReader } from './engine/content'
+import { categoryOf, splitName } from '../shared/classify'
+import type {
+  Category,
+  DriveProgress,
+  FileLook,
+  Plan,
+  Rule,
+  Settings,
+  Suggestion
+} from '../shared/types'
+import { READABLE, readText, setReader } from './engine/content'
 import { asksFirst, fullAccess } from './engine/access'
 import { countKinds } from './engine/kinds'
 import { effectsOf } from './engine/effects'
-import { BIN, isMac } from './engine/platform'
+import { BIN, isMac, onlineOnly } from './engine/platform'
 import { readerIn } from './engine/reader'
 import startReader from './engine/readWorker?nodeWorker'
 import { recentRecords, runningPrograms } from './engine/records'
@@ -49,6 +58,7 @@ let tray: Tray | null = null
 let quitting = false
 let saved = false
 const SAVE_MS = 3000
+const PICTURED = new Set<Category>(['images', 'screenshots', 'videos', 'pdfs', 'design'])
 
 function showWindow(screen?: Screen): void {
   if (!window) createWindow()
@@ -291,13 +301,48 @@ function registerIpc(tidy: Tidy): void {
       throw new Error('The demo only opens its own folders')
     }
   }
+  const scans = new Map<string, AbortController>()
+  const stoppable = async <T>(
+    which: string,
+    scan: (signal: AbortSignal) => Promise<T>
+  ): Promise<T | null> => {
+    scans.get(which)?.abort()
+    const mine = new AbortController()
+    scans.set(which, mine)
+    try {
+      return await scan(mine.signal)
+    } catch (e) {
+      if (mine.signal.aborted) return null
+      throw e
+    } finally {
+      if (scans.get(which) === mine) scans.delete(which)
+    }
+  }
   tracked(CHANNELS.scanDrive, (report: Report<DriveProgress>, root: string) => {
     demoOnly(root)
-    return tidy.scanDrive(root, report)
+    return stoppable('drive', (signal) => tidy.scanDrive(root, report, signal))
   })
   tracked(CHANNELS.scanSpace, (report: Report<DriveProgress>, root: string | null) => {
     if (root) demoOnly(root)
-    return tidy.scanSpace(root, report)
+    return stoppable('space', (signal) => tidy.scanSpace(root, report, signal))
+  })
+  handle(CHANNELS.stopScan, (which: string) => scans.get(which)?.abort())
+  handle(CHANNELS.look, async (p: string): Promise<FileLook> => {
+    demoOnly(p)
+    const st = await stat(p)
+    const { size, mtimeMs } = st
+    const { ext } = splitName(basename(p))
+    const kind = categoryOf(basename(p), ext)
+    const online = onlineOnly(st)
+    const image =
+      !online && PICTURED.has(kind)
+        ? await nativeImage.createThumbnailFromPath(p, { width: 900, height: 900 }).then(
+            (i) => (i.isEmpty() ? null : i.toDataURL()),
+            () => null
+          )
+        : null
+    const readable = !image && !online && READABLE.has(ext) && size < 25 * 1024 * 1024
+    return { image, text: readable ? (await readText(p, ext)).slice(0, 3000) : '', size, mtimeMs }
   })
   handle(CHANNELS.removeFolders, (paths: string[]) => tidy.removeFolders(paths))
   handle(CHANNELS.search, (query: string) => tidy.find(query))

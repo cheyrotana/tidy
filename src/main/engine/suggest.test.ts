@@ -75,6 +75,32 @@ beforeEach(() => {
 })
 afterEach(() => rmSync(D, { recursive: true, force: true }))
 
+describe.runIf(process.platform === 'darwin')('what can be deleted on a Mac', () => {
+  const inHome = (rel: string): string => path.join('me', rel)
+
+  it('finds leftovers in Downloads, and leaves apps and Mac documents alone', async () => {
+    places = { ...places, local: null, roaming: null, macHome: places.known.home }
+    put(inHome('Downloads/film.mp4.crdownload'))
+    put(inHome('Downloads/tool.dmg'))
+    put(inHome('Downloads/huge film.mkv'))
+    put(inHome('Downloads/Thing.app/Contents/huge setup.pkg'))
+    put(inHome('Downloads/Trip.fcpbundle/Original Media/huge clip.mov'))
+    put(inHome('Library/Application Support/Thing/Downloads/huge setup.pkg'))
+    expect(await found(0)).toEqual({})
+    expect(await found(400)).toEqual({
+      'me/Downloads/film.mp4.crdownload': 'partial',
+      'me/Downloads/tool.dmg': 'installer',
+      'me/Downloads/huge film.mkv': 'old'
+    })
+  })
+
+  it('offers the copy in Downloads and keeps the other', async () => {
+    put(inHome('Documents/letter.pdf'), BIG)
+    put(inHome('Downloads/letter.pdf'), BIG)
+    expect(await found(0)).toEqual({ 'me/Downloads/letter.pdf': 'copy' })
+  })
+})
+
 describe.skipIf(process.platform !== 'win32')('what can be deleted to free up space', () => {
   it('finds leftovers, once they are old enough', async () => {
     put('T/session/deep/leftover.bin', BIG)

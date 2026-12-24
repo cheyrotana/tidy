@@ -83,14 +83,15 @@ export const baseName = (p: string): string => p.split(sepRe).pop() ?? p
 export interface GoingBack {
   entries: ActivityEntry[]
   undo: (onProgress: (done: number) => void) => Promise<Undone>
-  /** Exact copies sorted along with them, which stay in the Recycle Bin. */
+  /** Files thrown away along with them, which stay in the Recycle Bin. */
   binned?: number
 }
 
+/** Everything that can go back. An exact copy is made again from the one that stayed. */
 export const movedOf = (entries: ActivityEntry[]): ActivityEntry[] =>
-  entries.filter((e) => e.kind === 'moved' && !e.undoneAt)
+  entries.filter((e) => (e.kind === 'moved' || e.kind === 'duplicate') && !e.undoneAt)
 export const binnedOf = (entries: ActivityEntry[]): number =>
-  entries.filter((e) => e.kind === 'duplicate' || e.kind === 'trashed').length
+  entries.filter((e) => e.kind === 'trashed').length
 
 export const allSorted = async (): Promise<GoingBack> => ({
   entries: movedOf(await window.api.activity(EVERYTHING)),

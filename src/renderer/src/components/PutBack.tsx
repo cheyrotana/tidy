@@ -35,12 +35,12 @@ export default function PutBack({
       title={`${files(result.undone)} put back`}
       sub={[
         result.failed && `${files(result.failed)} had been moved since`,
-        binned && `${binned} exact ${binned === 1 ? 'copy' : 'copies'} in the ${BIN}`
+        binned && `${files(binned)} still in the ${BIN}`
       ]
         .filter(Boolean)
         .join(' · ')}
       corner={corner}
-      entries={result.back.map((e) => ({ ...e, to: e.from }))}
+      entries={result.back.map((e) => ({ ...e, kind: 'moved', to: e.from }))}
       root={root}
     />
   )

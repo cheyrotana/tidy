@@ -66,6 +66,15 @@ it('says when deleting reaches other devices', async () => {
   expect(await from('Dropbox')).toEqual(say('Dropbox'))
 })
 
+it('says which app is open, without the records of Windows', async () => {
+  const app = path.dirname(put('Apps/Drawing.app/Contents/MacOS/Drawing'))
+  const known = { home: root } as KnownFolders
+  const running = [path.join(app, 'Drawing'), path.join(app, 'Helper')]
+  expect(
+    await effectsOf(path.join(root, 'Apps', 'Drawing.app'), known, [], { records: null, running })
+  ).toContain('Open right now: Drawing')
+})
+
 it('finds the caches of a Mac', async () => {
   put('Library/Caches/Google/Chrome/Default/Cache/x')
   const found = await knownCaches({ local: null, roaming: null, macHome: root })

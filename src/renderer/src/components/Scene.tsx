@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
 import type { DriveProgress } from '../../../shared/types'
 import { COLOR } from '../fileColors'
+import { XIcon } from './icons'
+import { Button } from './ui'
 
 export type SceneKind = 'search' | 'done' | 'error' | 'ask' | 'back' | 'empty' | 'add'
 
@@ -202,7 +204,13 @@ export default function Scene({
   )
 }
 
-export function Working({ busy }: { busy: DriveProgress }): React.JSX.Element {
+export function Working({
+  busy,
+  onStop
+}: {
+  busy: DriveProgress
+  onStop?: () => void
+}): React.JSX.Element {
   const total = busy.total ?? 0
   const verb = { looking: 'Looking through', reading: 'Reading', comparing: 'Comparing' }[
     busy.stage
@@ -212,6 +220,7 @@ export function Working({ busy }: { busy: DriveProgress }): React.JSX.Element {
       kind="search"
       title={`${verb} ${(total || busy.count).toLocaleString()} files`}
       progress={total ? busy.count / total : null}
+      corner={onStop && <Button size="sm" icon={<XIcon />} label="Stop" onClick={onStop} />}
       sub={<p className="mx-auto mt-1 mb-0 h-5 max-w-[480px] truncate">{busy.folder}</p>}
     />
   )

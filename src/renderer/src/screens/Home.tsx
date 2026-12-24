@@ -108,26 +108,30 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
         </p>
         {error && <p className="m-0 text-[12.5px] text-bad">{error}</p>}
       </div>
-      {e.kind === 'moved' && !e.undoneAt && (
+      {(e.kind === 'moved' || e.kind === 'duplicate') && !e.undoneAt && (
         <span className="flex shrink-0 gap-1.5">
-          <Button
-            size="sm"
-            icon={<OpenIcon />}
-            label={SHOW}
-            onClick={() => void window.api.showInFolder(at)}
-          />
-          <Button
-            size="sm"
-            icon={<MoveIcon />}
-            disabled={busy}
-            label="Put it somewhere else… (Tidy learns)"
-            onClick={() =>
-              void run(async () => {
-                const folder = await window.api.pickFolder()
-                if (folder) await window.api.refile(e.id, folder)
-              })
-            }
-          />
+          {e.kind === 'moved' && (
+            <>
+              <Button
+                size="sm"
+                icon={<OpenIcon />}
+                label={SHOW}
+                onClick={() => void window.api.showInFolder(at)}
+              />
+              <Button
+                size="sm"
+                icon={<MoveIcon />}
+                disabled={busy}
+                label="Put it somewhere else… (Tidy learns)"
+                onClick={() =>
+                  void run(async () => {
+                    const folder = await window.api.pickFolder()
+                    if (folder) await window.api.refile(e.id, folder)
+                  })
+                }
+              />
+            </>
+          )}
           <Button
             size="sm"
             icon={<UndoIcon />}

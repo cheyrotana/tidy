@@ -258,7 +258,7 @@ export interface DriveMap {
   partial: boolean
 }
 
-const MAX_FILES = 150_000
+const MAX_FILES = 1_000_000
 
 /** Walk a drive or folder, all the way down, without entering programs, games or code. */
 export async function walkDrive(
@@ -267,6 +267,8 @@ export async function walkDrive(
     files?: boolean
     maxDepth?: number
     until?: number
+    maxFiles?: number
+    signal?: AbortSignal
     onProgress?: (seen: number, folder: string) => void
   } = {}
 ): Promise<DriveMap> {
@@ -282,6 +284,7 @@ export async function walkDrive(
   let lastReport = 0
 
   const visit = async (dir: string, depth: number, inDump: boolean): Promise<void> => {
+    opts.signal?.throwIfAborted()
     if (opts.until && Date.now() > opts.until) map.partial = true
     if (map.partial || depth > (opts.maxDepth ?? Infinity)) return
     const entries = await fs.readdir(dir, { withFileTypes: true }).catch(() => null)
@@ -321,7 +324,7 @@ export async function walkDrive(
       } else if (e.isFile()) {
         if (isFinderNote(e.name)) continue
         seen++
-        if (seen > MAX_FILES && opts.maxDepth === undefined) {
+        if (seen > (opts.maxFiles ?? MAX_FILES) && opts.maxDepth === undefined) {
           map.partial = true
           return
         }
@@ -642,7 +645,8 @@ export async function planDrive(
   index: DriveIndex,
   types: WordList[],
   skip: (f: FileInfo) => boolean,
-  onProgress?: (done: number, total: number) => void
+  onProgress?: (done: number, total: number) => void,
+  signal?: AbortSignal
 ): Promise<Plan[]> {
   const strays = gatherPlans(index)
   const plans: Plan[] = []
@@ -675,7 +679,10 @@ export async function planDrive(
   let i = 0
   await Promise.all(
     Array.from({ length: 4 }, async () => {
-      while (i < queue.length) await work(queue[i++])
+      while (i < queue.length) {
+        signal?.throwIfAborted()
+        await work(queue[i++])
+      }
     })
   )
   onProgress?.(queue.length, queue.length)

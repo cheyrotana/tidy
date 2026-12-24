@@ -7,7 +7,7 @@ Tidy is a desktop app for Windows and Mac that sorts messy folders. Pick a folde
 - **Sort new files automatically**, if you switch it on.
 - **Free up space** by finding exact copies, old installers and big files.
 - **See what fills a drive or folder** in a folder tree with the biggest files and file types. Tidy points out what can be deleted without touching Windows or your apps.
-- **Search** files by the words inside them.
+- **Search** files by the words inside them, also in pictures and scans.
 
 Everything stays on your computer.
 
@@ -48,7 +48,7 @@ npm run demo
 | `npm run build:win` | Builds the Windows installer      |
 | `npm run build:mac` | Builds the Mac app, only on a Mac |
 
-To publish a release, change the version in `package.json` and push a matching tag, such as `v0.2.0`.
+To make a release, change the version in `package.json` and push a matching tag, such as `v0.2.0`. Each installer is added to a draft release once it has been installed and tried, so a missing Mac does not hold back Windows. Publish the draft on GitHub.
 
 ## License
 

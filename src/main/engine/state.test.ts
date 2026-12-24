@@ -111,7 +111,55 @@ describe('files waiting for a yes', () => {
   })
 })
 
+describe('files that arrive while Tidy is closed', () => {
+  it('wait for a yes, and older ones do not', async () => {
+    put('home/Downloads/before.pdf')
+    const tidy = make()
+    await tidy.saveSettings({ ...tidy.settings, autoSort: true })
+    tidy.start()
+    await pause(300)
+    await tidy.stop()
+    await pause(50)
+    put('home/Downloads/while closed.pdf')
+    const again = make()
+    again.start()
+    await until(() => again.inbox().length > 0)
+    expect(again.inbox().map((i) => i.plan.file.name)).toEqual(['while closed.pdf'])
+  })
+})
+
 describe('sorting and putting back', () => {
+  it('makes an exact copy again from the one that stayed', async () => {
+    const tidy = make()
+    const [a, b] = [put('home/Downloads/a.pdf', 'same'), put('home/Downloads/b.pdf', 'same')]
+    const plans = (await tidy.preview()).filter((p) => p.kind === 'move')
+    const done = await tidy.apply(plans)
+    expect(done.map((d) => d.kind).sort()).toEqual(['duplicate', 'moved'])
+    expect([a, b].some(existsSync)).toBe(false)
+    expect(await tidy.undoAll()).toMatchObject({ undone: 2, failed: 0 })
+    expect([a, b].every(existsSync)).toBe(true)
+  })
+
+  it('does not bring back a copy when the one that stayed has changed', async () => {
+    const tidy = make()
+    put('home/Downloads/a.pdf', 'same')
+    put('home/Downloads/b.pdf', 'same')
+    const done = await tidy.apply((await tidy.preview()).filter((p) => p.kind === 'move'))
+    const copy = done.find((d) => d.kind === 'duplicate')!
+    writeFileSync(copy.to!, 'other')
+    await expect(tidy.undo(copy.id)).rejects.toThrow(/has changed/)
+  })
+
+  it('stops looking when asked', async () => {
+    const tidy = make()
+    put('many/a.pdf')
+    const stop = new AbortController()
+    stop.abort()
+    const folder = path.join(root, 'many')
+    await expect(tidy.scanDrive(folder, undefined, stop.signal)).rejects.toThrow(/abort/i)
+    await expect(tidy.scanSpace(folder, undefined, stop.signal)).rejects.toThrow(/abort/i)
+  })
+
   it('puts back more files than the list used to hold', async () => {
     const tidy = make()
     const folder = path.join(root, 'many')

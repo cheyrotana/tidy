@@ -55,14 +55,58 @@ foreach ($path in (Get-Content -LiteralPath $List -Encoding UTF8)) {
 $out | ConvertTo-Json -Compress
 `
 
-let enabled = process.platform === 'win32'
+const MAC_SCRIPT = String.raw`ObjC.import('Foundation')
+ObjC.import('AppKit')
+ObjC.import('Vision')
+ObjC.import('PDFKit')
+function words(handler) {
+  const ask = $.VNRecognizeTextRequest.alloc.init
+  ask.usesLanguageCorrection = true
+  handler.performRequestsError($.NSArray.arrayWithObject(ask), null)
+  const lines = []
+  for (let i = 0; i < ask.results.count; i++) {
+    const best = ask.results.objectAtIndex(i).topCandidates(1)
+    if (best.count) lines.push(ObjC.unwrap(best.objectAtIndex(0).string))
+  }
+  return lines.join('\n')
+}
+function read(path) {
+  const url = $.NSURL.fileURLWithPath(path)
+  const none = $.NSDictionary.dictionary
+  if (!path.toLowerCase().endsWith('.pdf'))
+    return words($.VNImageRequestHandler.alloc.initWithURLOptions(url, none))
+  const pdf = $.PDFDocument.alloc.initWithURL(url)
+  let text = ''
+  for (let i = 0; i < Math.min(pdf.pageCount, 2); i++) {
+    const page = pdf.pageAtIndex(i).thumbnailOfSizeForBox({ width: 1700, height: 2200 }, 0)
+    text += words($.VNImageRequestHandler.alloc.initWithDataOptions(page.TIFFRepresentation, none)) + '\n'
+  }
+  return text
+}
+function run(argv) {
+  const list = $.NSString.stringWithContentsOfFileEncodingError(argv[0], $.NSUTF8StringEncoding, null)
+  const out = {}
+  for (const path of ObjC.unwrap(list).split('\n').filter(Boolean)) {
+    try {
+      out[path] = read(path)
+    } catch (e) {
+      out[path] = ''
+    }
+  }
+  return JSON.stringify(out)
+}
+`
+
+const isMac = process.platform === 'darwin'
+const CAN_READ = isMac || process.platform === 'win32'
+let enabled = CAN_READ
 let dir: string | null = null
 let queue: { file: string; done: (text: string) => void }[] = []
 let timer: NodeJS.Timeout | null = null
 let running = Promise.resolve()
 
 export function setOcr(on: boolean): void {
-  enabled = on && process.platform === 'win32'
+  enabled = on && CAN_READ
 }
 
 export const ocrOn = (): boolean => enabled
@@ -89,22 +133,25 @@ function run(batch: { file: string; done: (text: string) => void }[]): Promise<v
   return new Promise((resolve) => {
     try {
       dir ??= mkdtempSync(path.join(os.tmpdir(), 'tidy-ocr-'))
-      const script = path.join(dir, 'ocr.ps1')
+      const script = path.join(dir, isMac ? 'ocr.js' : 'ocr.ps1')
       const list = path.join(dir, `list-${Date.now()}.txt`)
-      writeFileSync(script, '\ufeff' + SCRIPT, 'utf8')
-      writeFileSync(list, '\ufeff' + batch.map((b) => b.file).join('\r\n'), 'utf8')
+      const files = batch.map((b) => b.file)
+      writeFileSync(script, isMac ? MAC_SCRIPT : '\ufeff' + SCRIPT, 'utf8')
+      writeFileSync(list, isMac ? files.join('\n') : '\ufeff' + files.join('\r\n'), 'utf8')
       execFile(
-        'powershell.exe',
-        [
-          '-NoProfile',
-          '-NonInteractive',
-          '-ExecutionPolicy',
-          'Bypass',
-          '-File',
-          script,
-          '-List',
-          list
-        ],
+        isMac ? '/usr/bin/osascript' : 'powershell.exe',
+        isMac
+          ? ['-l', 'JavaScript', script, list]
+          : [
+              '-NoProfile',
+              '-NonInteractive',
+              '-ExecutionPolicy',
+              'Bypass',
+              '-File',
+              script,
+              '-List',
+              list
+            ],
         { windowsHide: true, timeout: 20_000 + batch.length * 8_000, maxBuffer: 32 * 1024 * 1024 },
         (error, stdout) => {
           let out: Record<string, string> = {}

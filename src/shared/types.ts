@@ -98,6 +98,14 @@ export interface SpaceScan {
   big: FileInfo[]
 }
 
+/** What a file looks like: a picture of it, or else its first words. */
+export interface FileLook {
+  image: string | null
+  text: string
+  size: number
+  mtimeMs: number
+}
+
 export interface DriveProgress {
   stage: 'looking' | 'reading' | 'comparing'
   count: number
@@ -358,14 +366,23 @@ export interface TidyApi {
   sizeMenu(path: string): Promise<'delete' | null>
   exportSizes(name: string, csv: string): Promise<boolean>
   sizeReport(root: string): Promise<SizeReport | null>
-  search(query: string): Promise<{ hits: SearchHit[]; indexed: number; building: boolean }>
+  search(query: string): Promise<{
+    hits: SearchHit[]
+    indexed: number
+    building: boolean
+    /** There are more files than Tidy keeps in the list. */
+    full: boolean
+  }>
   openFile(path: string): Promise<void>
   /** Find space to free in the watched folders (root null) or in a drive or folder. */
-  scanSpace(root: string | null, onProgress?: (p: DriveProgress) => void): Promise<SpaceScan>
+  scanSpace(root: string | null, onProgress?: (p: DriveProgress) => void): Promise<SpaceScan | null>
   /** Send empty folders to the Recycle Bin (each checked again first). Returns how many went. */
   removeFolders(paths: string[]): Promise<number>
   /** Look through a whole drive (or big folder) and say where everything would go. */
-  scanDrive(root: string, onProgress?: (p: DriveProgress) => void): Promise<DriveScan>
+  scanDrive(root: string, onProgress?: (p: DriveProgress) => void): Promise<DriveScan | null>
+  /** The stopped scan gives null. */
+  stopScan(which: 'drive' | 'space'): Promise<void>
+  look(path: string): Promise<FileLook>
   /** Opens a folder, or shows a file selected in its folder. */
   showInFolder(path: string): Promise<void>
   /** The user's standard folders ({downloads}, {pictures}, …) and every template token. */

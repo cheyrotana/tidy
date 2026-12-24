@@ -1,10 +1,11 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
-import type { DriveProgress, FileInfo, Plan, SpaceScan } from '../../../shared/types'
+import type { FileInfo, Plan } from '../../../shared/types'
 import { FileTile, FolderGlyph } from '../components/FileTile'
 import {
   CheckIcon,
   CopyIcon,
   DriveIcon,
+  EyeIcon,
   FolderIcon,
   OpenIcon,
   SearchIcon,
@@ -23,7 +24,9 @@ import {
   PickRow,
   Spinner
 } from '../components/ui'
+import Look, { type LookAt } from '../components/Look'
 import TabTiles from '../components/TabTiles'
+import { lookForSpace, spaceBusy, spaceError, spaceOn, spaceScan } from '../scans'
 import Sizes from './Sizes'
 import { baseName, errorText, files, folderOf, formatBytes, BIN, joinPath, SHOW } from '../lib'
 import { whileMoving } from '../useSorting'
@@ -39,13 +42,19 @@ interface Item {
   name: string
   about: string
   folder?: boolean
+  /** The file that stays, to compare it with. */
+  keep?: LookAt
 }
 
 function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): React.JSX.Element {
-  const [scan, setScan] = useState<SpaceScan | null>(null)
-  const [busy, setBusy] = useState<DriveProgress | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [on, setOn] = useState<Set<string>>(new Set())
+  const scan = spaceScan.use()
+  const setScan = spaceScan.set
+  const busy = spaceBusy.use()
+  const error = spaceError.use()
+  const setError = spaceError.set
+  const on = spaceOn.use()
+  const setOn = spaceOn.set
+  const [looking, setLooking] = useState<LookAt[] | null>(null)
   const [working, setWorking] = useState(false)
   const [result, setResult] = useState<{
     freed: number
@@ -55,32 +64,16 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
     batch?: string
   } | null>(null)
   const [undone, setUndone] = useState<number | null>(null)
-  const looking = !!(scan || busy)
+  const active = !!(scan || busy)
   useLayoutEffect(() => {
-    onWorking(looking)
+    onWorking(active)
     return () => onWorking(false)
-  }, [looking, onWorking])
+  }, [active, onWorking])
 
   const look = async (root: string | null): Promise<void> => {
-    setError(null)
     setResult(null)
     setUndone(null)
-    setBusy({ stage: 'looking', count: 0 })
-    try {
-      const s = await window.api.scanSpace(root, setBusy)
-      setScan(s)
-      setOn(
-        new Set([
-          ...s.duplicates.flatMap((d) => d.extra.map((f) => f.path)),
-          ...s.versions.flatMap((v) => v.older.map((f) => f.path)),
-          ...s.empty.map((p) => `dir:${p}`)
-        ])
-      )
-    } catch (e) {
-      setError(errorText(e))
-    } finally {
-      setBusy(null)
-    }
+    await lookForSpace(root)
   }
   const choose = async (): Promise<void> => {
     const root = await window.api.pickFolder()
@@ -160,7 +153,8 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
             id: f.path,
             path: f.path,
             name: f.name,
-            about: `${formatBytes(f.size)} · kept in ${dirName(keep)}`
+            about: `${formatBytes(f.size)} · kept in ${dirName(keep)}`,
+            keep: { path: keep, note: 'Stays' }
           }))
         },
         {
@@ -171,7 +165,8 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
             id: f.path,
             path: f.path,
             name: f.name,
-            about: `newer: ${baseName(keep)}`
+            about: `newer: ${baseName(keep)}`,
+            keep: { path: keep, note: 'Newer' }
           }))
         },
         {
@@ -247,7 +242,8 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
       )}
 
       {error && <Notice tone="bad">{error}</Notice>}
-      {busy && <Working busy={busy} />}
+      {busy && <Working busy={busy} onStop={() => void window.api.stopScan('space')} />}
+      {looking && <Look files={looking} onClose={() => setLooking(null)} />}
 
       {result && (
         <Scene
@@ -320,12 +316,24 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
                       </>
                     }
                     action={
-                      <Button
-                        size="sm"
-                        icon={<OpenIcon />}
-                        label={SHOW}
-                        onClick={() => void window.api.showInFolder(i.path)}
-                      />
+                      <span className="flex gap-1.5">
+                        {!i.folder && (
+                          <Button
+                            size="sm"
+                            icon={<EyeIcon />}
+                            label="Look at it"
+                            onClick={() =>
+                              setLooking([{ path: i.path }, ...(i.keep ? [i.keep] : [])])
+                            }
+                          />
+                        )}
+                        <Button
+                          size="sm"
+                          icon={<OpenIcon />}
+                          label={SHOW}
+                          onClick={() => void window.api.showInFolder(i.path)}
+                        />
+                      </span>
                     }
                   />
                 )}
