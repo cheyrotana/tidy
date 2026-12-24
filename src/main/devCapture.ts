@@ -233,6 +233,14 @@ export async function endToEnd(
     js(
       `(() => { const b = [...${within}.querySelectorAll('button')].find(b => ${test}); if (b) b.click(); return !!b })()`
     )
+  const clickSoon = async (test: string): Promise<boolean> => {
+    const end = Date.now() + 6000
+    while (!(await click(test))) {
+      if (Date.now() > end) return false
+      await wait(100)
+    }
+    return true
+  }
   const text = (): Promise<string> =>
     js(
       `[document.body.innerText, ...[...document.querySelectorAll('button')].map(b => b.ariaLabel)].join('\\n')`
@@ -673,6 +681,8 @@ export async function endToEnd(
         tidy.settings.folders.some((f) => f.drive && f.path.toLowerCase() === drive.toLowerCase())
       )
     )
+    // Watching starts only once the settings are on the disk; a file made before that counts as old.
+    await wait(1000)
     make('Downloads/Networking Lab 4.txt', 'lab four')
     await settle()
     await wait(1500)
@@ -823,7 +833,7 @@ export async function endToEnd(
     check('its files are listed, not moved', existsSync(join(picked, 'holiday.mp4')))
     check(
       'press Sort for that folder',
-      await click(`/^Sort 1 file$/.test((b.ariaLabel || b.textContent).trim())`)
+      await clickSoon(`/^Sort 1 file$/.test((b.ariaLabel || b.textContent).trim())`)
     )
     await wait(1200)
     check(
