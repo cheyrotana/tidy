@@ -1,6 +1,6 @@
 {
   "name": "tidy",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "private": true,
   "description": "Keeps Downloads and Desktop tidy: sorts, renames and de-duplicates new files by rules you set. Local only, every move can be undone.",
   "main": "./out/main/index.js",

@@ -179,7 +179,7 @@ function AskDelete({
   onYes
 }: {
   items: SizeItem[]
-  effects: string[]
+  effects: string[] | null
   busy: boolean
   onNo: () => void
   onYes: () => void
@@ -205,7 +205,12 @@ function AskDelete({
             <>
               {formatBytes(items.reduce((n, i) => n + i.size, 0))}
               {inside}
-              {effects.length > 0 && (
+              {!effects && (
+                <span className="mt-3 flex justify-center">
+                  <Spinner />
+                </span>
+              )}
+              {!!effects?.length && (
                 <span
                   role="alert"
                   className="mt-3 flex flex-col gap-1 rounded-xl bg-field px-4 pt-2 pb-3 text-left font-semibold"
@@ -231,7 +236,7 @@ function AskDelete({
               size="round"
               variant="primary"
               icon={busy ? <Spinner /> : <CheckIcon />}
-              disabled={busy}
+              disabled={busy || !effects}
               onClick={onYes}
             />
           }
@@ -260,7 +265,7 @@ export default function Sizes({
   const [asking, setAsking] = useState<{
     items: SizeItem[]
     offered: boolean
-    effects: string[]
+    effects: string[] | null
   } | null>(null)
   const [offers, setOffers] = useState<{ level: SizeLevel; list: Suggestion[] } | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
@@ -354,13 +359,13 @@ export default function Sizes({
   const askDelete = async (i: SizeItem): Promise<void> => {
     setError(null)
     try {
-      const [why, effects] = await Promise.all([
-        window.api.keepReason(i.path),
-        window.api.deleteEffects(i.path)
-      ])
-      if (why) setError(why)
-      else setAsking({ items: [i], offered: false, effects })
+      const why = await window.api.keepReason(i.path)
+      if (why) return setError(why)
+      setAsking({ items: [i], offered: false, effects: null })
+      const effects = await window.api.deleteEffects(i.path)
+      setAsking((a) => (a?.items[0] === i ? { ...a, effects } : a))
     } catch (e) {
+      setAsking((a) => (a?.items[0] === i ? null : a))
       setError(errorText(e))
     }
   }

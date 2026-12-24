@@ -26,6 +26,7 @@ import { effectsOf } from './engine/effects'
 import { BIN, isMac } from './engine/platform'
 import { readerIn } from './engine/reader'
 import startReader from './engine/readWorker?nodeWorker'
+import { recentRecords, runningPrograms } from './engine/records'
 import { whyKeep } from './engine/removable'
 import { Sizes } from './engine/sizes'
 import { stillFits, suggest, type Places } from './engine/suggest'
@@ -281,6 +282,7 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     demoOnly(root)
     if (!picked.has(root) && !(await drives()).includes(root))
       throw new Error('That drive is no longer there.')
+    void recentRecords()
     return sizes.scan(root, (p) => window?.webContents.send(EVENTS.sizeProgress, p))
   })
   handle(CHANNELS.stopSizes, () => sizes.stop())
@@ -292,14 +294,16 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     return whyKeep(p, knownFolders(), ownFolders())
   }
   handle(CHANNELS.keepReason, keepReason)
-  handle(CHANNELS.deleteEffects, (p: string) => {
+  handle(CHANNELS.deleteEffects, async (p: string) => {
     demoOnly(p)
     const { folders, learned } = tidy.settings
-    return effectsOf(p, knownFolders(), [
+    const sorted = [
       tidy.status().sortTo,
       ...folders.map((f) => f.path),
       ...learned.map((l) => l.folder)
-    ])
+    ]
+    const [records, running] = await Promise.all([recentRecords(), runningPrograms()])
+    return effectsOf(p, knownFolders(), sorted, { records, running })
   })
   handle(CHANNELS.removeSize, async (p: string) => {
     const why = keepReason(p)
