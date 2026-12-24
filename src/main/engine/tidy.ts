@@ -43,7 +43,7 @@ import { setOcr } from './ocr'
 import { existingFolders, type Existing } from './existing'
 import { learn, recall } from './learn'
 import { smartName } from './naming'
-import { allTypes, organize, PLAIN_FOLDERS, plainWords, type Doc } from './organize'
+import { allTypes, organize, plainFolder, plainWords, type Doc } from './organize'
 import { BIN, isMac } from './platform'
 import { wordsOf } from './similar'
 import { SearchIndex } from './search'
@@ -320,7 +320,7 @@ export class Tidy {
         return index
       })
     )
-    return existingFolders(indexes, this.sortTo(), types, PLAIN_FOLDERS)
+    return existingFolders(indexes, this.sortTo(), types, plainFolder)
   }
 
   private async namesToSort(folder: string): Promise<string[]> {

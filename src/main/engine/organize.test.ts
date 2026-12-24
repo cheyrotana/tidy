@@ -53,6 +53,26 @@ describe('folders named after what files are about', () => {
     expect(where('DS_Timetable_Gen10.pdf', text)).toBe('Timetables')
   })
 
+  it('keeps a numbered series together', () => {
+    const ir = 'inverted index posting list bm25 search engine '.repeat(4)
+    const web = 'html css javascript frontend '.repeat(6)
+    const all = {
+      'Lab1_Search_student.ipynb': ir,
+      'Lab2_Index_student.ipynb': ir,
+      'Lab3_Ranking_student.ipynb': ir,
+      'Lab4_Scraping_student.ipynb': web
+    }
+    expect(folders(all)['Lab4_Scraping_student.ipynb']).toBe('Information Retrieval/Labs')
+    expect(where('Lab4_Scraping_student.ipynb', web)).toBe('Web Development/Labs')
+    const named = { ...all, 'Lab5_Networking_student.ipynb': '' }
+    expect(folders(named)['Lab5_Networking_student.ipynb']).toBe('Networking/Labs')
+  })
+
+  it('knows machine learning by its methods', () => {
+    expect(where('K-Means Clustering.pdf')).toBe('Machine Learning')
+    expect(where('Lab_02_Multiclass_Digit_Recognition.docx')).toBe('Machine Learning/Labs')
+  })
+
   it('understands Khmer names', () => {
     expect(where('សំណើសុំច្បាប់.pdf')).toBe('Human Resources/Leave Requests')
     expect(where('របៀបវារៈសិក្ខាសាលា១ថ្ងៃ.pdf')).toBe('Agendas')

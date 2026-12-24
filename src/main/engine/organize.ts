@@ -15,7 +15,7 @@ const SUBJECTS: WordList[] = [
   ),
   list(
     'Machine Learning',
-    'machine learning, ml, deep learning, neural network, linear regression, logistic regression, gradient descent, scikit, sklearn, confusion matrix, cost function, data preprocessing, tensorflow, pytorch, classifier, training data'
+    'machine learning, ml, deep learning, neural network, linear regression, logistic regression, gradient descent, scikit, sklearn, confusion matrix, cost function, data preprocessing, tensorflow, pytorch, classifier, training data, k means, kmeans, clustering, digit recognition, mnist, multiclass, support vector, svm, soft margin, decision tree, random forest, naive bayes, k nearest, knn, overfitting'
   ),
   list(
     'Information Retrieval',
@@ -257,7 +257,35 @@ export const plainWords = (types: WordList[]): Set<string> =>
     ...VAGUE,
     ...types.flatMap((t) => [t.name, ...t.keywords]).flatMap((w) => w.toLowerCase().split(/\s+/))
   ])
-export const PLAIN_FOLDERS = [...Object.values(BY_KIND), 'Coursework']
+const OWN_FOLDERS = new Set([...Object.values(BY_KIND), 'Coursework'].map(sameName))
+
+export const plainFolder = (name: string): boolean =>
+  OWN_FOLDERS.has(sameName(name)) ||
+  name
+    .toLowerCase()
+    .split(/[^\p{L}\p{M}]+/u)
+    .every((w) => !w || COMMON.has(w) || VAGUE.has(w))
+
+const NUMBERED =
+  /^(lab|lecture|lesson|chapter|week|assignment|homework|hw|exercise|tutorial|module|unit)[\s_-]*(\d+)[\s_-].*?([\p{L}\p{M}]+)$/iu
+
+export function series(names: string[]): Map<string, string[]> {
+  const groups = new Map<string, Map<string, string>>()
+  for (const name of names) {
+    const { base, ext } = splitName(name)
+    const m = NUMBERED.exec(cleanName(base))
+    if (!m) continue
+    const k = [m[1], m[3], ext].join('|').toLowerCase()
+    const group = groups.get(k) ?? new Map<string, string>()
+    group.set(name, m[2])
+    groups.set(k, group)
+  }
+  return new Map(
+    [...groups]
+      .filter(([, group]) => new Set(group.values()).size >= 4)
+      .map(([k, group]) => [k, [...group.keys()]])
+  )
+}
 
 export interface Taught {
   folder: string
@@ -411,14 +439,7 @@ export function organize(
 ): Map<string, Plan> {
   const known = merged(myTopics, SUBJECTS)
   const knownNames = new Set(known.map((s) => sameName(s.name)))
-  const folderTopics = (existing?.topics ?? []).filter(
-    (t) =>
-      !knownNames.has(sameName(t.name)) &&
-      !t.name
-        .toLowerCase()
-        .split(/[^\p{L}\p{M}]+/u)
-        .every((w) => !w || COMMON.has(w) || VAGUE.has(w))
-  )
+  const folderTopics = (existing?.topics ?? []).filter((t) => !knownNames.has(sameName(t.name)))
   const fromFolder = new Set(folderTopics.map((t) => t.name))
   const subjects = [...known, ...folderTopics]
   const types = merged(myTypes, TYPES)
@@ -476,6 +497,16 @@ export function organize(
     if (!guess || guess.score < READS_LIKE.score || guess.margin < READS_LIKE.margin) continue
     p.subject = guess.label
     alike.add(p.doc.file.path)
+  }
+  const byFile = new Map(picked.map((p) => [p.doc.file.name, p]))
+  for (const names of series([...byFile.keys()]).values()) {
+    const members = names.map((n) => byFile.get(n)!)
+    const votes = new Map<string, number>()
+    for (const { subject } of members)
+      if (subject) votes.set(subject, (votes.get(subject) ?? 0) + 1)
+    const [top] = [...votes].sort((a, b) => b[1] - a[1])
+    if (!top || top[1] < members.length * 0.75) continue
+    for (const p of members) if (!p.byName) p.subject = top[0]
   }
   const lessons = taught
     .filter((t) => t.words.length)
@@ -536,8 +567,10 @@ export function organize(
             media ? String(new Date(file.mtimeMs).getFullYear()) : null
           ]
     const names = parts.filter((x): x is string => !!x)
+    const standing = type && STANDALONE.has(type.toLowerCase()) ? existing?.place(null, type) : null
     const home =
-      subject || (type && !COURSE.has(type.toLowerCase())) ? existing?.place(subject, type) : null
+      standing ??
+      (subject || (type && !COURSE.has(type.toLowerCase())) ? existing?.place(subject, type) : null)
     const to = path.join(home ?? path.join(base, ...names.map(safeSegment)), file.name)
     if (to.toLowerCase() === file.path.toLowerCase()) {
       plans.set(file.path, { kind: 'none', file, reason: 'Already in the right folder' })

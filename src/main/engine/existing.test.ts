@@ -94,6 +94,13 @@ describe('sorting into folders that already exist', () => {
     expect(await goes('My-CV.pdf')).toBe('E/Resume')
   })
 
+  it('puts every CV in the resume folder, whatever job it is for', async () => {
+    make('E/Personal/Resume/old.pdf')
+    make('E/Personal/card.pdf')
+    expect(await goes('My-CV.pdf')).toBe('E/Personal/Resume')
+    expect(await goes('My CV Flutter Intern.pdf')).toBe('E/Personal/Resume')
+  })
+
   it('does not take a vague folder name for a subject', async () => {
     make('E/Junk/old.pdf')
     make('E/test/old.pdf')

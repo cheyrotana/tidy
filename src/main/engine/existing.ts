@@ -36,20 +36,20 @@ export function existingFolders(
   indexes: DriveIndex[],
   sortTo: string,
   types: WordList[],
-  ignore: Iterable<string>
+  plain: (name: string) => boolean
 ): Existing {
   const typeNames = new Set(types.map((t) => sameName(t.name)))
-  const ignored = new Set([...ignore].map(sameName))
   const preferred = (p: string): number => (within(sortTo, p) ? 0 : 1)
   const byName = new Map<string, FolderNode[]>()
   const children = new Map<string, FolderNode[]>()
   const topicFolders = new Set<string>()
   const topics = new Map<string, WordList>()
   for (const index of indexes) {
-    for (const home of index.homes.values()) topicFolders.add(home.toLowerCase())
+    for (const home of index.homes.values())
+      if (!plain(path.basename(home))) topicFolders.add(home.toLowerCase())
     for (const t of index.topics) {
       const k = sameName(t.name)
-      if (!ignored.has(k) && !typeNames.has(k) && !topics.has(k)) topics.set(k, t)
+      if (!plain(t.name) && !typeNames.has(k) && !topics.has(k)) topics.set(k, t)
     }
     for (const f of [...index.byName.values()].flat()) {
       if (f.inDump || index.projectAreas.some((a) => within(a, f.path))) continue
