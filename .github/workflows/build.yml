@@ -1,0 +1,68 @@
+name: Build
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            name: windows
+            script: build:win
+            files: dist/*-setup.exe
+          - os: macos-latest
+            name: mac
+            script: build:mac
+            files: dist/*.dmg
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run ${{ matrix.script }} -- --publish never
+      - name: Open the packaged Mac app
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach dist/*-arm64.dmg -nobrowse -mountpoint /tmp/tidy-dmg
+          cp -R /tmp/tidy-dmg/Tidy.app /tmp/Tidy.app
+          hdiutil detach /tmp/tidy-dmg
+          codesign --verify --deep --strict /tmp/Tidy.app
+          open /tmp/Tidy.app
+          sleep 15
+          pgrep -f /tmp/Tidy.app/Contents/MacOS/Tidy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tidy-${{ matrix.name }}
+          path: ${{ matrix.files }}
+          if-no-files-found: error
+
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - name: Check the tag matches the version in package.json
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+      - run: gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Tidy ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

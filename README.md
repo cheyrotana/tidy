@@ -46,31 +46,46 @@ It still guesses wrong sometimes. Check the list before you press Sort.
 
 Unfinished downloads, hidden and system files, and shortcuts stay where they are. So do files of a kind Tidy does not know.
 
-## Install on Windows
+## Download
 
-You need [Node.js](https://nodejs.org) 22.12 or newer and [Git](https://git-scm.com) to build the installer. The finished app does not need them.
+Get the newest version from the [Releases page](https://github.com/cheyrotana/tidy/releases/latest):
 
-1. Get the code and its dependencies:
+| Computer                      | File                       |
+| ----------------------------- | -------------------------- |
+| Windows                       | `tidy-<version>-setup.exe` |
+| Mac with Apple Silicon (M1 +) | `tidy-<version>-arm64.dmg` |
+| Mac with an Intel processor   | `tidy-<version>-x64.dmg`   |
 
-   ```powershell
-   git clone https://github.com/cheyrotana/tidy.git
-   cd tidy
-   npm ci
-   ```
+### Windows
 
-2. Build the installer:
+Run the installer. It installs Tidy for your user account and adds a desktop and Start menu shortcut.
 
-   ```powershell
-   npm run build:win
-   ```
+The installer is not signed, so Windows may show "Windows protected your PC". Choose **More info › Run anyway**.
 
-3. Run `dist\tidy-0.1.0-setup.exe`. It installs Tidy for your user account and adds a desktop and Start menu shortcut.
-
-The installer is not signed, so Windows may show "Windows protected your PC". For an installer you built yourself, choose **More info › Run anyway**.
-
-**To update:** quit Tidy from its tray icon, run `git pull` and `npm ci`, then repeat steps 2 and 3. Your settings are kept.
+**To update:** quit Tidy from its tray icon, then run the new installer. Your settings are kept.
 
 **To uninstall:** open Windows **Settings › Apps › Installed apps**, find Tidy and choose **Uninstall**. Files Tidy has sorted stay where they are.
+
+### Mac
+
+Mac support is new. Open the `.dmg` and drag Tidy to Applications.
+
+The app is not signed by a registered Apple developer, so macOS blocks it the first time. Try to open it once, then go to **System Settings › Privacy & Security** and choose **Open Anyway**.
+
+On a Mac, Tidy does not read text in photos and scanned PDFs, sorts into Documents until you choose another place, and uses the Trash. Shortcuts use `⌘` in place of `Ctrl`.
+
+## Build it yourself
+
+You need [Node.js](https://nodejs.org) 22.12 or newer and [Git](https://git-scm.com).
+
+```bash
+git clone https://github.com/cheyrotana/tidy.git
+cd tidy
+npm ci
+npm run build:win
+```
+
+On a Mac, run `npm run build:mac` instead. The installer is saved in `dist`.
 
 ## How to use it
 

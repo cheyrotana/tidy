@@ -460,7 +460,7 @@ describe('sorting only when asked', () => {
 
   it('accepts a whole drive as the place to sort into', async () => {
     const tidy = makeTidy()
-    const drive = path.parse(root).root
+    const drive = process.platform === 'darwin' ? '/Volumes/USB' : path.parse(root).root
     await tidy.saveSettings({ ...tidy.settings, sortTo: drive })
     const folder = path.join(root, 'elsewhere')
     mkdirSync(folder)
