@@ -30,19 +30,18 @@ export default function PutBack({
   if (error) return <Scene kind="error" title={error} corner={corner} />
   if (!result) return sorting ?? <Scene kind="back" title="Putting them back" progress={null} />
   return (
-    <>
-      <Scene
-        kind={result.failed ? 'error' : 'back'}
-        title={`${files(result.undone)} put back`}
-        sub={[
-          result.failed && `${files(result.failed)} had been moved since`,
-          binned && `${binned} exact ${binned === 1 ? 'copy' : 'copies'} in the ${BIN}`
-        ]
-          .filter(Boolean)
-          .join(' · ')}
-        corner={corner}
-      />
-      <SortedTree entries={result.back.map((e) => ({ ...e, to: e.from }))} root={root} />
-    </>
+    <SortedTree
+      kind={result.failed ? 'error' : 'back'}
+      title={`${files(result.undone)} put back`}
+      sub={[
+        result.failed && `${files(result.failed)} had been moved since`,
+        binned && `${binned} exact ${binned === 1 ? 'copy' : 'copies'} in the ${BIN}`
+      ]
+        .filter(Boolean)
+        .join(' · ')}
+      corner={corner}
+      entries={result.back.map((e) => ({ ...e, to: e.from }))}
+      root={root}
+    />
   )
 }

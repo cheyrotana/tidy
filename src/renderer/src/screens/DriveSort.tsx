@@ -196,27 +196,26 @@ export default function DriveSort({
         />
       )}
       {done && scan && !undoing && (
-        <>
-          <Scene
-            kind={failed ? 'error' : 'done'}
-            title={failed ? `${files(failed)} stuck` : `${files(done.length)} sorted`}
-            sub={failed > 0 && `Open in another app? · ${files(done.length - failed)} sorted`}
-            corner={
-              <>
-                {batch && done.some((d) => d.kind === 'moved') && (
-                  <Button
-                    label={`Put back this sort: ${files(movedOf(done).length)}`}
-                    size="sm"
-                    icon={<LastSortIcon />}
-                    onClick={() => setUndoing(true)}
-                  />
-                )}
-                {home}
-              </>
-            }
-          />
-          <SortedTree entries={done} root={scan.root} />
-        </>
+        <SortedTree
+          kind={failed ? 'error' : 'done'}
+          title={failed ? `${files(failed)} stuck` : `${files(done.length)} sorted`}
+          sub={failed > 0 && `Open in another app? · ${files(done.length - failed)} sorted`}
+          corner={
+            <>
+              {batch && done.some((d) => d.kind === 'moved') && (
+                <Button
+                  label={`Put back this sort: ${files(movedOf(done).length)}`}
+                  size="sm"
+                  icon={<LastSortIcon />}
+                  onClick={() => setUndoing(true)}
+                />
+              )}
+              {home}
+            </>
+          }
+          entries={done}
+          root={scan.root}
+        />
       )}
 
       {scan && !done && (

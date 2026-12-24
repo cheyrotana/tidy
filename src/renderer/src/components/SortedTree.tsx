@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import type { ActivityEntry } from '../../../shared/types'
 import { files, inside, pathParts, useKnown } from '../lib'
 import { sortedTree, type SortedFolder } from '../sortedTree'
 import { FileTile, FolderGlyph } from './FileTile'
 import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
+import { Picture } from './Scene'
 import { Button, Panel } from './ui'
 
 const OPEN_UP_TO = 80
@@ -99,12 +100,20 @@ function Branch({
 }
 
 export default function SortedTree({
+  kind,
+  title,
+  sub,
+  corner,
   entries,
   root
 }: {
+  kind: 'done' | 'back' | 'error'
+  title: string
+  sub?: ReactNode
+  corner: ReactNode
   entries: ActivityEntry[]
   root?: string
-}): React.JSX.Element | null {
+}): React.JSX.Element {
   const known = useKnown()?.folders ?? null
   const tree = useMemo(
     () =>
@@ -114,15 +123,28 @@ export default function SortedTree({
       }),
     [entries, root, known]
   )
-  if (!tree.length) return null
   const startOpen = entries.length <= OPEN_UP_TO
   return (
     <Panel>
-      <ul role="tree" aria-label="Folders after sorting" className="m-0 list-none p-2">
-        {tree.map((f) => (
-          <Branch key={f.path || f.name} folder={f} depth={0} startOpen={startOpen} />
-        ))}
-      </ul>
+      <div className="flex items-center gap-3 px-4 py-2.5">
+        <Picture kind={kind} height={32} />
+        <div role={kind === 'error' ? 'alert' : 'status'} className="min-w-0 flex-1">
+          <h2 className="m-0 text-[16px] font-bold tabular-nums">{title}</h2>
+          {sub && <p className="m-0 text-[13px] text-muted">{sub}</p>}
+        </div>
+        <div className="flex shrink-0 gap-2">{corner}</div>
+      </div>
+      {tree.length > 0 && (
+        <ul
+          role="tree"
+          aria-label={kind === 'done' ? 'Folders after sorting' : 'Where the files are'}
+          className="m-0 list-none border-t border-line p-2"
+        >
+          {tree.map((f) => (
+            <Branch key={f.path || f.name} folder={f} depth={0} startOpen={startOpen} />
+          ))}
+        </ul>
+      )}
     </Panel>
   )
 }

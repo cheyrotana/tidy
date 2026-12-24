@@ -265,27 +265,26 @@ export default function Review({
         />
       )}
       {result && !undoing && (
-        <>
-          <Scene
-            kind={failed.length ? 'error' : 'done'}
-            title={failed.length ? `${files(failed.length)} stuck` : `${files(done)} sorted`}
-            sub={failed.length > 0 && `${failed[0].error}${done ? ` · ${files(done)} sorted` : ''}`}
-            corner={
-              <>
-                {batch && result.some((e) => e.kind === 'moved') && (
-                  <Button
-                    label={`Put back this sort: ${files(movedOf(result).length)}`}
-                    size="sm"
-                    icon={<LastSortIcon />}
-                    onClick={() => setUndoing(true)}
-                  />
-                )}
-                {home}
-              </>
-            }
-          />
-          <SortedTree entries={result} root={sortTo} />
-        </>
+        <SortedTree
+          kind={failed.length ? 'error' : 'done'}
+          title={failed.length ? `${files(failed.length)} stuck` : `${files(done)} sorted`}
+          sub={failed.length > 0 && `${failed[0].error}${done ? ` · ${files(done)} sorted` : ''}`}
+          corner={
+            <>
+              {batch && result.some((e) => e.kind === 'moved') && (
+                <Button
+                  label={`Put back this sort: ${files(movedOf(result).length)}`}
+                  size="sm"
+                  icon={<LastSortIcon />}
+                  onClick={() => setUndoing(true)}
+                />
+              )}
+              {home}
+            </>
+          }
+          entries={result}
+          root={sortTo}
+        />
       )}
       {error && <Notice tone="bad">{error}</Notice>}
 
