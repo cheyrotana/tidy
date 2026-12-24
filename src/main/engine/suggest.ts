@@ -1,4 +1,4 @@
-import { promises as fs, type Stats } from 'node:fs'
+import { promises as fs, type Stats } from 'original-fs'
 import { createHash } from 'node:crypto'
 import path from 'node:path'
 import type { SizeItem, SizeLevel, Suggestion } from '../../shared/types'

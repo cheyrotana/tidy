@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
+import plain from 'original-fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { onDisk, Sizes } from './sizes'
@@ -24,6 +25,22 @@ beforeAll(() => {
 afterAll(() => rmSync(D, { recursive: true, force: true }))
 
 describe('sizes', () => {
+  it('counts an app package as one file, and does not keep it locked', async () => {
+    const dir = path.join(D, '..', path.basename(D) + '-app')
+    const at = path.join(dir, 'app.asar')
+    mkdirSync(dir)
+    const source = path.join(
+      path.dirname(process.execPath),
+      process.platform === 'darwin' ? '../Resources' : 'resources',
+      'default_app.asar'
+    )
+    plain.writeFileSync(at, plain.readFileSync(source))
+    const top = await new Sizes().scan(dir)
+    expect(top.items).toMatchObject([{ name: 'app.asar', folder: false }])
+    plain.rmSync(dir, { recursive: true })
+    expect(plain.existsSync(dir)).toBe(false)
+  })
+
   it('adds up folders, biggest first, and does not follow links', async () => {
     const top = await new Sizes().scan(D)
     expect(top.items.map((i) => i.name)).toEqual(['Games', 'film.mp4', 'Notes', 'Empty'])

@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { promises as fs } from 'original-fs'
 import { strFromU8, unzipSync } from 'fflate'
 import type { WordList } from '../../shared/types'
 import { ocr, ocrOn, SCANNABLE } from './ocr'

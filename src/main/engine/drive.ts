@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { promises as fs } from 'original-fs'
 import path from 'node:path'
 import type { DriveSkip, FileInfo, Plan, WordList } from '../../shared/types'
 import { CATEGORY_LABELS, categoryOf } from '../../shared/classify'

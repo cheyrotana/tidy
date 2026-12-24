@@ -1,5 +1,11 @@
-import { readdirSync, statSync, watch, type FSWatcher, type Stats } from 'node:fs'
-import fs from 'node:fs/promises'
+import {
+  promises as fs,
+  readdirSync,
+  statSync,
+  watch,
+  type FSWatcher,
+  type Stats
+} from 'original-fs'
 import path from 'node:path'
 
 const PARTIAL_SUFFIXES = [

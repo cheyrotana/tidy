@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { promises as fs } from 'original-fs'
 import path from 'node:path'
 import type { FileInfo, SpaceScan } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'

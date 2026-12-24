@@ -1,5 +1,4 @@
-import { existsSync, readFileSync } from 'node:fs'
-import fs from 'node:fs/promises'
+import { existsSync, promises as fs, readFileSync } from 'original-fs'
 import path from 'node:path'
 import type { SearchHit } from '../../shared/types'
 import { canRead, readText } from './content'

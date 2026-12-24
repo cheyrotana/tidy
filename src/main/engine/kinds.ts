@@ -1,4 +1,4 @@
-import fs from 'node:fs/promises'
+import { promises as fs } from 'original-fs'
 import { categoryOf, splitName } from '../../shared/classify'
 import type { KindCounts } from '../../shared/types'
 

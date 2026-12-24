@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs'
-import fs from 'node:fs/promises'
+import { promises as fs, readFileSync } from 'original-fs'
 import path from 'node:path'
 import type { ActivityEntry, Settings } from '../../shared/types'
 import { withDefaults } from './defaults'

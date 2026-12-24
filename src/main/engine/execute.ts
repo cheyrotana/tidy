@@ -1,6 +1,5 @@
 import { createHash } from 'node:crypto'
-import { createReadStream } from 'node:fs'
-import fs from 'node:fs/promises'
+import { createReadStream, promises as fs } from 'original-fs'
 import path from 'node:path'
 import { BIN } from './platform'
 import type { ActivityEntry, Plan, Settings } from '../../shared/types'

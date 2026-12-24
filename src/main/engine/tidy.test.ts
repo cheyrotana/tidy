@@ -276,6 +276,18 @@ describe('Tidy', () => {
   })
 })
 
+describe('closing', () => {
+  it('waits until a move in progress is in the log', async () => {
+    const tidy = makeTidy()
+    const from = put(known.downloads, 'late.pdf')
+    const plans = await tidy.preview()
+    void tidy.apply(plans.filter((p) => p.file.path === from))
+    await tidy.stop()
+    expect(existsSync(from)).toBe(false)
+    expect(makeTidy().store.entries()).toMatchObject([{ kind: 'moved', from }])
+  })
+})
+
 describe('watching', () => {
   const waitFor = async (check: () => boolean, ms = 6000): Promise<void> => {
     const end = Date.now() + ms

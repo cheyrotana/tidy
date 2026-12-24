@@ -1,4 +1,4 @@
-import { promises as fs, type Dirent } from 'node:fs'
+import { promises as fs, type Dirent } from 'original-fs'
 import path from 'node:path'
 import type { SizeItem, SizeLevel, SizeProgress, SizeReport } from '../../shared/types'
 

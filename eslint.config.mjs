@@ -32,5 +32,19 @@ export default defineConfig(
     files: ['**/*.test.ts', 'scripts/**/*.mjs'],
     rules: { '@typescript-eslint/explicit-function-return-type': 'off' }
   },
+  {
+    files: ['src/main/engine/*.ts'],
+    ignores: ['**/*.test.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        ...['fs', 'fs/promises', 'node:fs', 'node:fs/promises'].map((name) => ({
+          name,
+          message:
+            "Use 'original-fs': Electron's own fs keeps the .asar files of other apps locked."
+        }))
+      ]
+    }
+  },
   eslintConfigPrettier
 )

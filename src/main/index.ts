@@ -12,7 +12,7 @@ import {
   shell,
   Tray
 } from 'electron'
-import { existsSync, statSync } from 'node:fs'
+import { existsSync, statSync } from 'original-fs'
 import { readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
 import { dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -44,6 +44,8 @@ import { applyUpdate, nextUpdate, watchForUpdates } from './updates'
 let window: BrowserWindow | null = null
 let tray: Tray | null = null
 let quitting = false
+let saved = false
+const SAVE_MS = 3000
 
 function showWindow(screen?: Screen): void {
   if (!window) createWindow()
@@ -457,9 +459,16 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     if (window) void record(window, tidy)
 
     app.on('will-quit', () => globalShortcut.unregisterAll())
-    app.on('before-quit', () => {
+    app.on('before-quit', (e) => {
       quitting = true
-      void tidy.stop()
+      if (saved) return
+      e.preventDefault()
+      void Promise.race([tidy.stop(), new Promise((r) => setTimeout(r, SAVE_MS))])
+        .catch((error) => console.error('Could not save before closing', error))
+        .finally(() => {
+          saved = true
+          app.quit()
+        })
     })
     app.on('activate', () => showWindow())
   })

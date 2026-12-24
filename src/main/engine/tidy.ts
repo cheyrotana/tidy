@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { statSync } from 'node:fs'
-import fs from 'node:fs/promises'
+import { promises as fs, statSync } from 'original-fs'
 import path from 'node:path'
 import type {
   ActivityEntry,
@@ -125,6 +124,7 @@ export class Tidy {
   /** Files Tidy itself just put somewhere: their watcher events are ignored. */
   private placed = new Map<string, number>()
   private working = new Set<string>()
+  private applying = new Set<Promise<ActivityEntry[]>>()
   private notes: string[] = []
   private noteTimer: NodeJS.Timeout | null = null
   private sweepTimers: NodeJS.Timeout[] = []
@@ -201,11 +201,12 @@ export class Tidy {
     }
   }
 
-  stop(): Promise<void> {
+  async stop(): Promise<void> {
     this.watcher.close()
     this.sweepTimers.forEach(clearTimeout)
     if (this.noteTimer) clearTimeout(this.noteTimer)
-    return Promise.all([this.store.flush(), this.search.flush()]).then(() => undefined)
+    await Promise.allSettled(this.applying)
+    await Promise.all([this.store.flush(), this.search.flush()])
   }
 
   private configure(registerLogin = true): void {
@@ -700,6 +701,20 @@ export class Tidy {
   async apply(
     plans: Plan[],
     automatic = false,
+    onProgress?: (done: number) => void
+  ): Promise<ActivityEntry[]> {
+    const job = this.carryOut(plans, automatic, onProgress)
+    this.applying.add(job)
+    try {
+      return await job
+    } finally {
+      this.applying.delete(job)
+    }
+  }
+
+  private async carryOut(
+    plans: Plan[],
+    automatic: boolean,
     onProgress?: (done: number) => void
   ): Promise<ActivityEntry[]> {
     const done: ActivityEntry[] = []
