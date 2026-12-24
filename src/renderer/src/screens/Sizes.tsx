@@ -19,13 +19,13 @@ import {
   XIcon
 } from '../components/icons'
 import Scene from '../components/Scene'
-import { Biggest, Suggestions, Types } from '../components/SizeLists'
+import { Affects, Biggest, Suggestions, Types } from '../components/SizeLists'
 import SizeTree from '../components/SizeTree'
 import { Button, Notice, Options, Panel, Spinner } from '../components/ui'
 import { folderColor } from '../fileColors'
 import { baseName, BIN, errorText, files, folderOf, formatBytes } from '../lib'
 import { refreshLevels, scanSizes, useSizeScan } from '../sizeScan'
-import { colorOf, itemsCsv, openRows, tickedAtFirst, typesCsv } from '../sizes'
+import { colorOf, effectOf, itemsCsv, openRows, tickedAtFirst, typesCsv } from '../sizes'
 import { treemap } from '../treemap'
 
 const MAP_W = 880
@@ -173,11 +173,13 @@ function Map({
 
 function AskDelete({
   items,
+  effects,
   busy,
   onNo,
   onYes
 }: {
   items: SizeItem[]
+  effects: string[]
   busy: boolean
   onNo: () => void
   onYes: () => void
@@ -199,7 +201,20 @@ function AskDelete({
         <Scene
           kind="ask"
           title={`Move ${what} to the ${BIN}?`}
-          sub={`${formatBytes(items.reduce((n, i) => n + i.size, 0))}${inside}`}
+          sub={
+            <>
+              {formatBytes(items.reduce((n, i) => n + i.size, 0))}
+              {inside}
+              {effects.length > 0 && (
+                <span
+                  role="alert"
+                  className="mt-3 flex flex-col gap-1 rounded-xl bg-field px-4 pt-2 pb-3 text-left font-semibold"
+                >
+                  <Affects list={effects} />
+                </span>
+              )}
+            </>
+          }
           left={
             <Button
               autoFocus
@@ -242,7 +257,11 @@ export default function Sizes({
   const [kids, setKids] = useState<Record<string, SizeLevel>>({})
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const [selected, setSelected] = useState('')
-  const [asking, setAsking] = useState<{ items: SizeItem[]; offered: boolean } | null>(null)
+  const [asking, setAsking] = useState<{
+    items: SizeItem[]
+    offered: boolean
+    effects: string[]
+  } | null>(null)
   const [offers, setOffers] = useState<{ level: SizeLevel; list: Suggestion[] } | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [freed, setFreed] = useState<{ bytes: number; stayed: number } | null>(null)
@@ -335,9 +354,12 @@ export default function Sizes({
   const askDelete = async (i: SizeItem): Promise<void> => {
     setError(null)
     try {
-      const why = await window.api.keepReason(i.path)
+      const [why, effects] = await Promise.all([
+        window.api.keepReason(i.path),
+        window.api.deleteEffects(i.path)
+      ])
       if (why) setError(why)
-      else setAsking({ items: [i], offered: false })
+      else setAsking({ items: [i], offered: false, effects })
     } catch (e) {
       setError(errorText(e))
     }
@@ -568,7 +590,13 @@ export default function Sizes({
                   return next
                 })
               }
-              onDelete={(items) => setAsking({ items, offered: true })}
+              onDelete={(items) =>
+                setAsking({
+                  items,
+                  offered: true,
+                  effects: [...new Set(items.map(effectOf).filter((e) => e !== undefined))]
+                })
+              }
             />
           )}
           {view === 'files' && (
@@ -590,6 +618,7 @@ export default function Sizes({
       {asking && (
         <AskDelete
           items={asking.items}
+          effects={asking.effects}
           busy={busy}
           onNo={() => setAsking(null)}
           onYes={() => void remove(asking.items, asking.offered)}

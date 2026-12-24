@@ -1,9 +1,9 @@
 import { useState } from 'react'
 import type { SizeItem, SizeReport, Suggestion } from '../../../shared/types'
 import { BIN, folderOf, formatBytes } from '../lib'
-import { colorOf, REASONS, share, type Sort, sorted } from '../sizes'
+import { colorOf, effectOf, REASONS, share, type Sort, sorted } from '../sizes'
 import { FileTile, FolderGlyph } from './FileTile'
-import { DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
+import { AlertIcon, DownIcon, NextIcon, OpenIcon, TrashIcon } from './icons'
 import SortHead from './SortHead'
 import { Button, Checkbox, Panel, PickRow, Spinner } from './ui'
 
@@ -156,6 +156,19 @@ export function Types({
 
 const total = (list: SizeItem[]): number => list.reduce((n, s) => n + s.size, 0)
 
+export function Affects({ list }: { list: string[] }): React.JSX.Element {
+  return (
+    <>
+      {list.map((text) => (
+        <span key={text} className="mt-1 flex items-center gap-1.5 text-accent">
+          <AlertIcon />
+          <span className="min-w-0 truncate">{text}</span>
+        </span>
+      ))}
+    </>
+  )
+}
+
 export function Suggestions({
   list,
   on,
@@ -277,6 +290,7 @@ export function Suggestions({
                             <>
                               {formatBytes(s.size)} · {new Date(s.mtimeMs).toLocaleDateString()} ·{' '}
                               {s.keep ? `kept in ${folderOf(s.keep.path)}` : folderOf(s.path)}
+                              {effectOf(s) && <Affects list={[effectOf(s)!]} />}
                             </>
                           }
                           action={

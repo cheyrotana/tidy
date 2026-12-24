@@ -22,6 +22,7 @@ import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
 import type { DriveProgress, Plan, Rule, Settings, Suggestion } from '../shared/types'
 import { setReader } from './engine/content'
 import { countKinds } from './engine/kinds'
+import { effectsOf } from './engine/effects'
 import { BIN, isMac } from './engine/platform'
 import { readerIn } from './engine/reader'
 import startReader from './engine/readWorker?nodeWorker'
@@ -291,6 +292,15 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     return whyKeep(p, knownFolders(), ownFolders())
   }
   handle(CHANNELS.keepReason, keepReason)
+  handle(CHANNELS.deleteEffects, (p: string) => {
+    demoOnly(p)
+    const { folders, learned } = tidy.settings
+    return effectsOf(p, knownFolders(), [
+      tidy.status().sortTo,
+      ...folders.map((f) => f.path),
+      ...learned.map((l) => l.folder)
+    ])
+  })
   handle(CHANNELS.removeSize, async (p: string) => {
     const why = keepReason(p)
     if (why) throw new Error(why)

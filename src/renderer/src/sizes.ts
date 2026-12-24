@@ -62,14 +62,37 @@ export function sorted<T extends { size: number }, C extends keyof T>(
   })
 }
 
-export const REASONS: { why: Suggestion['why']; title: string; ticked: boolean }[] = [
+export const REASONS: {
+  why: Suggestion['why']
+  title: string
+  ticked: boolean
+  effect?: string
+}[] = [
   { why: 'cache', title: 'App caches', ticked: true },
   { why: 'temp', title: 'Temporary files', ticked: true },
   { why: 'crash', title: 'Crash reports', ticked: true },
-  { why: 'partial', title: 'Unfinished downloads', ticked: true },
+  {
+    why: 'partial',
+    title: 'Unfinished downloads',
+    ticked: true,
+    effect: 'These downloads cannot continue'
+  },
   { why: 'copy', title: 'Extra copies', ticked: true },
-  { why: 'installer', title: 'Old installers', ticked: false },
-  { why: 'old', title: 'Big, untouched for a year', ticked: false }
+  {
+    why: 'installer',
+    title: 'Old installers',
+    ticked: false,
+    effect: 'You need to download them again to reinstall'
+  },
+  {
+    why: 'old',
+    title: 'Big, untouched for a year',
+    ticked: false,
+    effect: 'Your own files, there may be no other copy'
+  }
 ]
+export const effectOf = (s: Suggestion): string | undefined =>
+  s.effect ?? REASONS.find((r) => r.why === s.why)?.effect
+
 export const tickedAtFirst = (list: Suggestion[]): Set<string> =>
   new Set(list.filter((s) => REASONS.find((r) => r.why === s.why)?.ticked).map((s) => s.path))

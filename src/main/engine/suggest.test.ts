@@ -79,6 +79,7 @@ describe.skipIf(process.platform !== 'win32')('what can be deleted to free up sp
     put('T/session/deep/leftover.bin', BIG)
     put('T/small.log')
     put('Local/CrashDumps/app.exe.123.dmp')
+    put('me/.vscode/settings.json')
     put('me/Downloads/film.mp4.crdownload')
     put('me/Downloads/AppSetup-1.2.exe')
     put('me/Downloads/tool.msi')

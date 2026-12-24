@@ -5,6 +5,7 @@ import type { SizeItem, SizeLevel, Suggestion } from '../../shared/types'
 import { categoryOf, splitName } from '../../shared/classify'
 import { knownCaches } from './caches'
 import { keepTogether } from './drive'
+import { isPlain } from './effects'
 import { hashFile } from './execute'
 import { whyKeep } from './removable'
 import { measure } from './sizes'
@@ -19,7 +20,6 @@ const DUMPED = /\.(dmp|mdmp|hprof|stackdump)$/i
 const SETUP_ONLY = /\.(msi|msix|msixbundle|appx|appxbundle|dmg|pkg)$/i
 const SETUP_NAME = /set-?up|install/i
 const LOOSE = /^(downloads?|desktop)$/i
-const TEMP = /[\\/]appdata[\\/]local[\\/]temp$/i
 
 export interface Places {
   known: KnownFolders
@@ -72,7 +72,7 @@ export async function suggest(
     if (cached) return cached
     const up = path.dirname(dir)
     const answer = (async () => {
-      if (dir === temp || up === dir || TEMP.test(dir)) return false
+      if (dir === temp || isPlain(dir, known)) return false
       if (await partOfApp(up)) return true
       const entries = await fs.readdir(dir).catch(() => null)
       return !entries || keepTogether(path.basename(dir), entries) !== null
@@ -100,6 +100,7 @@ export async function suggest(
         mtimeMs: level.mtimeMs,
         folder: true,
         why: 'cache',
+        effect: c.effect,
         lock: c.lock
       })
   }

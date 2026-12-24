@@ -109,6 +109,7 @@ export interface Suggestion extends SizeItem {
   why: 'cache' | 'temp' | 'crash' | 'partial' | 'copy' | 'installer' | 'old'
   /** For a copy: the one that stays. */
   keep?: { path: string; mtimeMs: number }
+  effect?: string
   /** For a cache: a file that exists while its app is open. */
   lock?: string
 }
@@ -324,6 +325,8 @@ export interface TidyApi {
   openSize(folder: string, root: string): Promise<SizeLevel | null>
   /** Why something from a scan may not be deleted, or null. */
   keepReason(path: string): Promise<string | null>
+  /** What stops working, or changes elsewhere, when this is deleted. */
+  deleteEffects(path: string): Promise<string[]>
   /** Send something from a scan to the Recycle Bin. */
   removeSize(path: string): Promise<void>
   suggestSizes(root: string): Promise<Suggestion[]>

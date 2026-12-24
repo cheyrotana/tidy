@@ -33,6 +33,7 @@ const api: TidyApi = {
   scanSizes: (root) => ipcRenderer.invoke(CHANNELS.scanSizes, root),
   stopSizes: () => ipcRenderer.invoke(CHANNELS.stopSizes),
   openSize: (folder, root) => ipcRenderer.invoke(CHANNELS.openSize, folder, root),
+  deleteEffects: (path) => ipcRenderer.invoke(CHANNELS.deleteEffects, path),
   keepReason: (path) => ipcRenderer.invoke(CHANNELS.keepReason, path),
   removeSize: (path) => ipcRenderer.invoke(CHANNELS.removeSize, path),
   suggestSizes: (root) => ipcRenderer.invoke(CHANNELS.suggestSizes, root),
