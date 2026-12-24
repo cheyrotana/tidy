@@ -84,6 +84,19 @@ try {
     throw new Error(`Not sorted as expected: ${JSON.stringify(moved)}`)
   console.log('ok  a folder is sorted')
 
+  const unnamed = join(root, 'unnamed')
+  mkdirSync(unnamed)
+  writeFileSync(
+    join(unnamed, 'scan 1.txt'),
+    'Quantum Algorithms Report\nQubits and quantum circuits'
+  )
+  const byText = await run(
+    `return (await api.preview(${JSON.stringify(unnamed)})).map((p) => p.to)`
+  )
+  if (!byText[0]?.includes('Quantum Computing'))
+    throw new Error(`Not read as expected: ${JSON.stringify(byText)}`)
+  console.log('ok  a file is sorted by the words inside it')
+
   await run(`await api.undoAll()`)
   if (!existsSync(report) || existsSync(sorted)) throw new Error('Undo did not put the file back')
   console.log('ok  undo puts the file back')

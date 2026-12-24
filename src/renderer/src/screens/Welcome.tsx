@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react'
-import type { Settings } from '../../../shared/types'
+import type { Category, KindCounts, Settings } from '../../../shared/types'
 import FolderStack from '../components/FolderStack'
 import { FolderGlyph } from '../components/FileTile'
 import { ArrowIcon } from '../components/icons'
 import { Notice, Panel, Spinner, Toggle } from '../components/ui'
-import { errorText, pathParts, useKnown } from '../lib'
+import { errorText, pathParts, samePath, useKnown } from '../lib'
 
 const ROW =
   'flex min-h-[54px] items-center gap-3.5 border-b border-line text-[15px] font-medium last:border-b-0'
+
+const total = (all: KindCounts[]): KindCounts => {
+  const sum: KindCounts = {}
+  for (const counts of all)
+    for (const [kind, n] of Object.entries(counts) as [Category, number][])
+      sum[kind] = (sum[kind] ?? 0) + n
+  return sum
+}
 
 export default function Welcome({ onDone }: { onDone: () => void }): React.JSX.Element {
   const known = useKnown()?.folders ?? null
@@ -16,15 +24,36 @@ export default function Welcome({ onDone }: { onDone: () => void }): React.JSX.E
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
-    void window.api.getSettings().then(setSettings)
+    void Promise.all([window.api.getSettings(), window.api.usualFolders()]).then(([s, usual]) =>
+      setSettings({
+        ...s,
+        folders: usual.map(
+          (path) => s.folders.find((f) => samePath(f.path, path)) ?? { path, enabled: false }
+        )
+      })
+    )
   }, [])
+
+  // Only folders that are switched on: macOS asks the user before each folder is opened.
+  const chosen = JSON.stringify(settings?.folders.filter((f) => f.enabled).map((f) => f.path) ?? [])
+  const [counts, setCounts] = useState<KindCounts>({})
+  useEffect(() => {
+    let alive = true
+    void Promise.all((JSON.parse(chosen) as string[]).map((p) => window.api.countKinds(p))).then(
+      (all) => alive && setCounts(total(all))
+    )
+    return () => {
+      alive = false
+    }
+  }, [chosen])
 
   const finish = async (): Promise<void> => {
     if (!settings) return
     setBusy(true)
     setError(null)
     try {
-      await window.api.saveSettings({ ...settings, paused: false })
+      const folders = settings.folders.filter((f) => f.enabled)
+      await window.api.saveSettings({ ...settings, folders, paused: false })
       onDone()
     } catch (e) {
       setError(errorText(e))
@@ -39,7 +68,7 @@ export default function Welcome({ onDone }: { onDone: () => void }): React.JSX.E
   return (
     <div className="flex h-full">
       <div className="drag relative w-[44%] max-w-[540px] shrink-0 bg-side">
-        <FolderStack />
+        <FolderStack counts={counts} />
         <div className="relative flex items-center gap-3 px-9 pt-9 font-title text-[26px] font-bold tracking-tight">
           <FolderGlyph size={36} />
           Tidy

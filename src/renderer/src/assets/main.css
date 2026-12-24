@@ -129,6 +129,9 @@ textarea,
   transform: translateY(18px) rotate(calc(var(--tilt) * -0.5));
   animation: falling 6s cubic-bezier(0.5, 0, 0.6, 1) infinite;
 }
+.resting .falling {
+  animation-play-state: paused;
+}
 .block-pane {
   position: relative;
   flex: 1 1 0;

@@ -44,7 +44,7 @@ const LABELS: Record<string, string> = {
   desktop: 'Desktop',
   documents: 'Documents',
   pictures: 'Pictures',
-  videos: 'Videos',
+  videos: isMac ? 'Movies' : 'Videos',
   music: 'Music',
   home: 'Home'
 }

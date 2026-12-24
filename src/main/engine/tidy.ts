@@ -133,6 +133,7 @@ export class Tidy {
   private layouts = new Map<string, { index: DriveIndex; at: number }>()
   /** App save folder -> the watched folder it sits in. */
   private appParent = new Map<string, string>()
+  private waiting = false
   readonly search: SearchIndex
 
   constructor(
@@ -160,11 +161,14 @@ export class Tidy {
   }
 
   start(): void {
+    this.waiting = this.store.firstRun
     // Before the welcome screen is done, Tidy must not sign itself up to start with Windows.
     this.configure(!this.store.firstRun)
     // Rules with "older than N days" are checked a minute after start, then hourly.
     const sweep = (): void => void this.sweepAgeRules()
-    const read = (): void => void this.search.build(this.searchRoots())
+    const read = (): void => {
+      if (!this.waiting) void this.search.build(this.searchRoots())
+    }
     this.sweepTimers = [
       setTimeout(sweep, 60_000),
       setInterval(sweep, HOUR),
@@ -248,6 +252,10 @@ export class Tidy {
       settleSeconds: Math.min(120, Math.max(1, Math.round(next.settleSeconds) || 3))
     }
     await this.store.saveSettings(settings)
+    if (this.waiting) {
+      this.waiting = false
+      this.sweepTimers.push(setTimeout(() => void this.search.build(this.searchRoots()), 30_000))
+    }
     this.configure()
     this.replanInbox()
     this.deps.changed()

@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import fs from 'node:fs/promises'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { SearchIndex } from './search'
 
 let D = ''
@@ -26,6 +27,22 @@ describe('search', () => {
     expect(index.search('holiday')[0].name).toBe('holiday.jpg')
     expect(index.search('toyota')[0].snippet).toContain('Toyota')
     expect(index.search('nothing like this')).toEqual([])
+  })
+
+  it('never downloads a file that is only in the cloud, and reads it once it is here', async () => {
+    const file = path.join(D, 'online.txt')
+    writeFileSync(file, 'blockchain '.repeat(500))
+    const index = new SearchIndex(path.join(D, 'data3'))
+    const real = await fs.stat(file)
+    const stat = vi
+      .spyOn(fs, 'stat')
+      .mockResolvedValueOnce(Object.assign(Object.create(real), { blocks: 0 }))
+    await index.add(file)
+    stat.mockRestore()
+    expect(index.search('online')).toHaveLength(1)
+    expect(index.search('blockchain')).toEqual([])
+    await index.add(file)
+    expect(index.search('blockchain')).toHaveLength(1)
   })
 
   it('follows files Tidy moves, and is kept between runs', async () => {

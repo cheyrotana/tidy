@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
-import { folderColor } from '../fileColors'
+import { CATEGORY_LABELS } from '../../../shared/classify'
+import type { Category, KindCounts } from '../../../shared/types'
+import { COLOR } from '../fileColors'
+import { useMoving } from '../useMoving'
+import { KindArt } from './FileTile'
 
 const line = (y: number, w: number, x = 14): React.JSX.Element => (
   <rect key={`${x}-${y}`} x={x} y={y} width={w} height="5" rx="2.5" opacity=".45" />
@@ -52,13 +56,32 @@ const chart = (
   </>
 )
 
-const FOLDERS = [
-  { name: 'PDFs', start: 48, step: 5, pages: [report, letter, report] },
-  { name: 'Images', start: 126, step: 8, pages: [photo, photo, photo] },
-  { name: 'Documents', start: 31, step: 4, pages: [letter, report, letter] },
-  { name: 'Spreadsheets', start: 12, step: 2, pages: [grid, chart, grid] },
-  { name: 'Slides', start: 5, step: 1, pages: [chart, photo, chart] }
-]
+const PAGES_OF: Partial<Record<Category, React.JSX.Element[]>> = {
+  pdfs: [report, letter, report],
+  images: [photo, photo, photo],
+  screenshots: [photo, photo, photo],
+  documents: [letter, report, letter],
+  spreadsheets: [grid, chart, grid],
+  slides: [chart, photo, chart]
+}
+const USUAL: Category[] = ['pdfs', 'images', 'documents', 'spreadsheets', 'slides']
+
+const pagesOf = (kind: Category): React.JSX.Element[] => {
+  const page = (
+    <g transform="translate(10 14)">
+      <KindArt kind={kind} width={88} className="" />
+    </g>
+  )
+  return PAGES_OF[kind] ?? [page, page, page]
+}
+
+function mostCommon(counts: KindCounts): Category[] {
+  const found = (Object.keys(counts) as Category[])
+    .filter((k) => k !== 'other')
+    .sort((a, b) => counts[b]! - counts[a]!)
+  return [...new Set([...found, ...USUAL])].slice(0, USUAL.length)
+}
+
 const TURN_MS = 2000
 const STACK_TOP = 38
 const GAP = 82
@@ -69,38 +92,38 @@ const PAGES = [
   { left: '68%', y: -56, tilt: 7 }
 ]
 
-export default function FolderStack(): React.JSX.Element {
+export default function FolderStack({ counts }: { counts: KindCounts }): React.JSX.Element {
   const [turn, setTurn] = useState(0)
+  const moving = useMoving()
   useEffect(() => {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!moving) return
     const t = setInterval(() => setTurn((n) => n + 1), TURN_MS)
     return () => clearInterval(t)
-  }, [])
-  const active = turn % FOLDERS.length
+  }, [moving])
+  const kinds = mostCommon(counts)
+  const active = turn % kinds.length
 
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
-      {FOLDERS.map((f, i) => {
-        const color = folderColor(f.name)
+      {kinds.map((kind, i) => {
+        const color = COLOR[kind]
+        const back = `color-mix(in srgb, ${color} 70%, #000)`
+        const pages = pagesOf(kind)
         const open = i === active
-        const filed = f.start + f.step * Math.max(0, Math.floor((turn - i) / FOLDERS.length + 1))
         return (
           <div
-            key={f.name}
+            key={kind}
             className="stack-folder"
             style={{
-              top: `${STACK_TOP + ((100 - STACK_TOP) * i) / FOLDERS.length}%`,
+              top: `${STACK_TOP + ((100 - STACK_TOP) * i) / kinds.length}%`,
               transform: i < active ? `translateY(-${GAP}px)` : undefined
             }}
           >
             <div
-              className="absolute -top-4 h-12 w-[32%] rounded-t-[14px] brightness-[.7]"
-              style={{ background: color, left: `${(i % 3) * 34}%` }}
+              className="absolute -top-4 h-12 w-[32%] rounded-t-[14px]"
+              style={{ background: back, left: `${(i % 3) * 34}%` }}
             />
-            <div
-              className="absolute inset-0 rounded-t-[18px] brightness-[.7]"
-              style={{ background: color }}
-            />
+            <div className="absolute inset-0 rounded-t-[18px]" style={{ background: back }} />
             {PAGES.map((p, n) => (
               <div
                 key={n}
@@ -116,7 +139,7 @@ export default function FolderStack(): React.JSX.Element {
                 }}
               >
                 <svg viewBox="0 0 108 140" fill="currentColor" className="block size-full">
-                  {f.pages[n]}
+                  {pages[n]}
                 </svg>
               </div>
             ))}
@@ -124,8 +147,8 @@ export default function FolderStack(): React.JSX.Element {
               className="absolute inset-x-0 bottom-0 flex justify-between rounded-t-[18px] px-9 pt-1 font-title text-[clamp(20px,3.7vh,29px)] font-extrabold tracking-[-0.03em] text-ink"
               style={{ background: color, top: FRONT_OFFSET }}
             >
-              {f.name}
-              <span className="tabular-nums">{filed}</span>
+              {CATEGORY_LABELS[kind]}
+              <span className="tabular-nums">{counts[kind]?.toLocaleString()}</span>
             </div>
           </div>
         )

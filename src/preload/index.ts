@@ -45,6 +45,8 @@ const api: TidyApi = {
   removeFolders: (paths) => ipcRenderer.invoke(CHANNELS.removeFolders, paths),
   showInFolder: (path) => ipcRenderer.invoke(CHANNELS.showInFolder, path),
   knownFolders: () => ipcRenderer.invoke(CHANNELS.knownFolders),
+  usualFolders: () => ipcRenderer.invoke(CHANNELS.usualFolders),
+  countKinds: (folder) => ipcRenderer.invoke(CHANNELS.countKinds, folder),
   setupDone: () => ipcRenderer.invoke(CHANNELS.setupDone),
   onChange: listen(EVENTS.changed),
   onNavigate: listen(EVENTS.navigate),

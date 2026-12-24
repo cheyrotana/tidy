@@ -3,9 +3,8 @@ import type { ReactNode } from 'react'
 import { CATEGORY_LABELS } from '../../../shared/classify'
 import type { Category } from '../../../shared/types'
 import { COLOR } from '../fileColors'
+import { useMoving } from '../useMoving'
 import { KindArt } from './FileTile'
-
-const still = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches
 
 const KINDS: Category[] = [
   'pdfs',
@@ -29,11 +28,12 @@ export function FolderBanner({
   guide?: string
   children: ReactNode
 }): React.JSX.Element {
+  const moving = useMoving()
   return (
     <section data-guide={guide} className="relative h-[264px] overflow-hidden rounded-3xl bg-hero">
       <div className="absolute top-11 left-0 h-20 w-[250px] rounded-tr-3xl bg-[#b5975a]" />
       <div className="absolute inset-x-0 top-[72px] bottom-0 bg-[#b5975a]" />
-      <div aria-hidden="true">
+      <div aria-hidden="true" className={moving ? '' : 'resting'}>
         {Array.from({ length: 13 }, (_, i) => {
           const kind = KINDS[(i * 4) % KINDS.length]
           return (
@@ -69,11 +69,12 @@ const BLOCKS = KINDS.slice(0, 5)
 
 export function Blocks(): React.JSX.Element {
   const [open, setOpen] = useState(1)
+  const moving = useMoving()
   useEffect(() => {
-    if (still()) return
+    if (!moving) return
     const t = setInterval(() => setOpen((n) => (n + 1) % BLOCKS.length), 2100)
     return () => clearInterval(t)
-  }, [])
+  }, [moving])
   return (
     <div aria-hidden="true" className="flex h-full pl-[22px]">
       {BLOCKS.map((kind, i) => (
@@ -117,8 +118,9 @@ export function Tiles(): React.JSX.Element {
     )
   )
   const [turning, setTurning] = useState(-1)
+  const moving = useMoving()
   useEffect(() => {
-    if (still()) return
+    if (!moving) return
     let at = 0
     let swap: ReturnType<typeof setTimeout>
     const t = setInterval(() => {
@@ -138,8 +140,9 @@ export function Tiles(): React.JSX.Element {
     return () => {
       clearInterval(t)
       clearTimeout(swap)
+      setTurning(-1)
     }
-  }, [])
+  }, [moving])
   return (
     <div aria-hidden="true" className="flex h-full flex-row-reverse flex-wrap overflow-hidden">
       {Array.from({ length: COLUMNS }, (_, c) => (

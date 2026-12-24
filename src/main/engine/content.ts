@@ -38,7 +38,15 @@ const MAX_TEXT = 12_000
 export const canRead = (ext: string): boolean =>
   READABLE.has(ext) || (ocrOn() && SCANNABLE.has(ext))
 
-export async function readText(filePath: string, ext: string): Promise<string> {
+export type Reader = (filePath: string, ext: string) => Promise<string>
+
+let reader: Reader = readHere
+export function setReader(r: Reader): void {
+  reader = r
+}
+export const readText: Reader = (filePath, ext) => reader(filePath, ext)
+
+export async function readHere(filePath: string, ext: string): Promise<string> {
   try {
     if (SCANNABLE.has(ext)) return (await ocr(filePath)).slice(0, MAX_TEXT)
     if (ext === 'txt' || ext === 'md' || ext === 'csv') {

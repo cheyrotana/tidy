@@ -270,6 +270,8 @@ export interface RuleTestResult {
   category: Category
 }
 
+export type KindCounts = Partial<Record<Category, number>>
+
 /** Everything the window can ask the main process. */
 export interface TidyApi {
   getSettings(): Promise<Settings>
@@ -329,6 +331,9 @@ export interface TidyApi {
     folders: Record<string, string>
     tokens: { token: string; meaning: string }[]
   }>
+  /** The standard folders this computer has. */
+  usualFolders(): Promise<string[]>
+  countKinds(folder: string): Promise<KindCounts>
   /** False until the user has finished the welcome screen once. */
   setupDone(): Promise<boolean>
   /** Something changed (a file was sorted, settings saved): reload what is shown. */

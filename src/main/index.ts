@@ -20,11 +20,15 @@ import icon from '../../resources/icon.png?asset'
 import trayIcon from '../../resources/tray.png?asset'
 import { CHANNELS, EVENTS, type Screen } from '../shared/ipc'
 import type { DriveProgress, Plan, Rule, Settings } from '../shared/types'
-import { BIN } from './engine/platform'
+import { setReader } from './engine/content'
+import { countKinds } from './engine/kinds'
+import { BIN, isMac } from './engine/platform'
+import { readerIn } from './engine/reader'
+import startReader from './engine/readWorker?nodeWorker'
 import { whyKeep } from './engine/removable'
 import { Sizes } from './engine/sizes'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
-import { Tidy } from './engine/tidy'
+import { Tidy, unsafeFolder } from './engine/tidy'
 import {
   capture,
   endToEnd,
@@ -95,9 +99,17 @@ function createWindow(show = true): void {
 
 function knownFolders(): KnownFolders {
   if (sandbox) return sandboxFolders(sandbox)
-  const get = (name: Parameters<typeof app.getPath>[0]): string => app.getPath(name)
+  const home = app.getPath('home')
+  // Windows has no answer for a standard folder that was removed.
+  const get = (name: Exclude<keyof KnownFolders, 'home'>): string => {
+    try {
+      return app.getPath(name)
+    } catch {
+      return join(home, name[0].toUpperCase() + name.slice(1))
+    }
+  }
   return {
-    home: get('home'),
+    home,
     downloads: get('downloads'),
     desktop: get('desktop'),
     documents: get('documents'),
@@ -105,6 +117,32 @@ function knownFolders(): KnownFolders {
     videos: get('videos'),
     music: get('music')
   }
+}
+
+async function usualFolders(): Promise<string[]> {
+  const known = knownFolders()
+  const { downloads, desktop, documents, pictures, videos, music } = known
+  const all = [...new Set([downloads, desktop, documents, pictures, videos, music])]
+  const there = await Promise.all(
+    all.map((p) =>
+      stat(p).then(
+        (s) => s.isDirectory(),
+        () => false
+      )
+    )
+  )
+  return all.filter((p, i) => there[i] && !unsafeFolder(p, known))
+}
+
+async function offerNativeVersion(): Promise<void> {
+  if (!isMac || !app.runningUnderARM64Translation) return
+  const { response } = await dialog.showMessageBox({
+    message: 'This is Tidy for Intel Macs',
+    detail: 'It runs slowly on this Mac. Get the arm64 file instead.',
+    buttons: ['Get it', 'Later'],
+    cancelId: 1
+  })
+  if (response === 0) await shell.openExternal('https://github.com/cheyrotana/tidy/releases/latest')
 }
 
 async function drives(): Promise<string[]> {
@@ -300,6 +338,8 @@ function registerIpc(tidy: Tidy, setupDone: { value: boolean }): void {
     shell.showItemInFolder(p)
   })
   handle(CHANNELS.knownFolders, () => ({ folders: knownFolders(), tokens: TEMPLATE_TOKENS }))
+  handle(CHANNELS.usualFolders, usualFolders)
+  handle(CHANNELS.countKinds, countKinds)
   handle(CHANNELS.setupDone, () => setupDone.value)
 }
 
@@ -314,6 +354,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
     electronApp.setAppUserModelId('com.cheyrotana.tidy')
     app.on('browser-window-created', (_, w) => optimizer.watchWindowShortcuts(w))
 
+    setReader(readerIn(() => startReader({})))
     const tidy = new Tidy({
       known: knownFolders(),
       sortTo: sandbox
@@ -359,6 +400,7 @@ if (!sandbox && !app.requestSingleInstanceLock()) {
       (process.platform === 'darwin' && app.getLoginItemSettings().wasOpenedAtLogin)
     const hidden = atLogin && setupDone.value
     createWindow(!hidden)
+    if (!hidden) void offerNativeVersion()
     if (window) void capture(window, tidy)
     if (window) void endToEnd(window, tidy, () => !!tray && !tray.isDestroyed())
     if (window) void record(window, tidy)

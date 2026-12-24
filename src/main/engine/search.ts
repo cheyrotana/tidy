@@ -11,10 +11,17 @@ interface Entry {
   size: number
   mtimeMs: number
   text: string
+  online?: boolean
 }
 
 const KEEP_TEXT = 1500
 const MAX_ENTRIES = 60_000
+const REST_SHARE = 2
+const REST_MS = 50
+const MAX_REST_MS = 1000
+
+const onlineOnly = (st: { size: number; blocks: number }): boolean =>
+  st.blocks === 0 && st.size > 4096
 
 const fold = (s: string): string =>
   s
@@ -28,6 +35,7 @@ export class SearchIndex {
   private entries = new Map<string, Entry>()
   private file: string
   private saveTimer: NodeJS.Timeout | null = null
+  private dirty = false
   building = false
 
   constructor(dataDir: string) {
@@ -51,15 +59,19 @@ export class SearchIndex {
     if (!st?.isFile()) return
     const k = filePath.toLowerCase()
     const had = this.entries.get(k)
-    if (had && had.mtimeMs === st.mtimeMs && had.size === st.size) return
+    // Reading a file that is only in iCloud or OneDrive would download it.
+    const online = onlineOnly(st)
+    if (had && had.mtimeMs === st.mtimeMs && had.size === st.size && (online || !had.online)) return
     const ext = path.extname(filePath).slice(1).toLowerCase()
-    const text = canRead(ext) && st.size < 25 * 1024 * 1024 ? await readText(filePath, ext) : ''
+    const readable = !online && canRead(ext) && st.size < 25 * 1024 * 1024
+    const text = readable ? await readText(filePath, ext) : ''
     this.entries.set(k, {
       path: filePath,
       name: path.basename(filePath),
       size: st.size,
       mtimeMs: st.mtimeMs,
-      text: text.replace(/\s+/g, ' ').trim().slice(0, KEEP_TEXT)
+      text: text.replace(/\s+/g, ' ').trim().slice(0, KEEP_TEXT),
+      ...(online && { online })
     })
     this.save()
   }
@@ -81,23 +93,32 @@ export class SearchIndex {
     this.building = true
     try {
       const seen = new Set<string>()
+      let owed = 0
       for (const root of roots) {
         const map = await walkDrive(root).catch(() => null)
         if (!map) continue
         let done = 0
         for (const f of map.files) {
           if (seen.size >= MAX_ENTRIES) break
-          seen.add(f.path.toLowerCase())
-          await this.add(f.path)
+          const k = f.path.toLowerCase()
+          seen.add(k)
           if (++done % 100 === 0) onProgress?.(seen.size)
+          const had = this.entries.get(k)
+          if (had && !had.online && had.mtimeMs === f.mtimeMs && had.size === f.size) continue
+          const started = performance.now()
+          await this.add(f.path)
+          owed += (performance.now() - started) * REST_SHARE
+          if (owed < REST_MS) continue
+          await new Promise((r) => setTimeout(r, Math.min(owed, MAX_REST_MS)))
+          owed = 0
         }
       }
       const inRoots = (p: string): boolean =>
         roots.some((r) => p.startsWith(r.toLowerCase().replace(/[\\/]+$/, '') + path.sep))
       for (const k of [...this.entries.keys()]) {
-        if (inRoots(k) && !seen.has(k)) this.entries.delete(k)
+        if (inRoots(k) && !seen.has(k)) this.dirty = this.entries.delete(k)
       }
-      this.save()
+      if (this.dirty) await this.flush()
     } finally {
       this.building = false
     }
@@ -147,11 +168,15 @@ export class SearchIndex {
   }
 
   private save(): void {
+    this.dirty = true
     if (this.saveTimer) return
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = null
-      void this.flush()
-    }, 2000)
+    this.saveTimer = setTimeout(
+      () => {
+        this.saveTimer = null
+        void this.flush()
+      },
+      this.building ? 60_000 : 2000
+    )
   }
 
   async flush(): Promise<void> {
@@ -159,6 +184,7 @@ export class SearchIndex {
       clearTimeout(this.saveTimer)
       this.saveTimer = null
     }
+    this.dirty = false
     const tmp = `${this.file}.tmp`
     await fs.mkdir(path.dirname(this.file), { recursive: true })
     await fs.writeFile(tmp, JSON.stringify([...this.entries.values()]))

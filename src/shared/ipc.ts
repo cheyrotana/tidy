@@ -38,6 +38,8 @@ export const CHANNELS: Record<Invokable, string> = {
   removeFolders: 'tidy:remove-folders',
   showInFolder: 'tidy:show-in-folder',
   knownFolders: 'tidy:known-folders',
+  usualFolders: 'tidy:usual-folders',
+  countKinds: 'tidy:count-kinds',
   setupDone: 'tidy:setup-done'
 }
 
