@@ -281,6 +281,7 @@ export class Tidy {
 
   private async readForSearch(): Promise<void> {
     await this.search.build(this.searchRoots(await this.mayLookAround()))
+    if (!this.stopped) this.watcher.lookAgain()
   }
 
   private async mayLookAround(): Promise<boolean> {

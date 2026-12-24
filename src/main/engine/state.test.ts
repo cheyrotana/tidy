@@ -260,6 +260,28 @@ describe('watching', () => {
     expect(seen[0]).toBeGreaterThanOrEqual(last)
   })
 
+  it('finds a file the system never told it about, and only that one', async () => {
+    put('home/Downloads/old.pdf')
+    const seen: string[] = []
+    const watcher = new FolderWatcher(
+      (file) => seen.push(path.basename(file)),
+      () => {}
+    )
+    watcher.set([known.downloads, known.desktop], 200)
+    const inner = watcher as unknown as { watchers: Map<string, { close: () => void }> }
+    for (const w of inner.watchers.values()) w.close()
+    await pause(700)
+    put('home/Downloads/missed.pdf')
+    await pause(500)
+    expect(seen).toEqual([])
+    watcher.touchUnseen()
+    await until(() => seen.length > 0)
+    watcher.touchUnseen()
+    await pause(500)
+    watcher.close()
+    expect(seen).toEqual(['missed.pdf'])
+  })
+
   it('tries a folder again after it could not be read', async () => {
     const problems: (string | null)[] = []
     const watcher = new FolderWatcher(

@@ -64,6 +64,7 @@ export class FolderWatcher {
   // file counts as new only if its size or modified time differs from what was last seen.
   private seen = new Map<string, string>()
   private retry: NodeJS.Timeout | null = null
+  private again: NodeJS.Timeout | null = null
   private folders: string[] = []
   private settleMs = 3000
 
@@ -79,6 +80,7 @@ export class FolderWatcher {
       if (!folders.includes(folder)) {
         w.close()
         this.watchers.delete(folder)
+        this.lookAgain()
       }
     }
     for (const folder of folders) if (!this.watchers.has(folder)) this.open(folder)
@@ -99,11 +101,7 @@ export class FolderWatcher {
       opened = w
       this.watchers.set(folder, w)
       this.remember(folder)
-      // macOS can miss files that arrive just as watching starts, so look once more.
-      if (process.platform === 'darwin')
-        setTimeout(() => {
-          if (this.watchers.get(folder) === w) this.touchUnseen(folder)
-        }, 500).unref()
+      this.lookAgain()
       this.onProblem(folder, null)
     } catch (e) {
       // Half open is not watching: without this it would never be tried again.
@@ -112,6 +110,14 @@ export class FolderWatcher {
       this.onProblem(folder, reason(e as NodeJS.ErrnoException))
       this.scheduleRetry()
     }
+  }
+
+  // A Mac can miss files, in every watched folder, that arrive just as any new watching starts.
+  lookAgain(): void {
+    if (process.platform !== 'darwin') return
+    if (this.again) clearTimeout(this.again)
+    this.again = setTimeout(() => this.touchUnseen(), 500)
+    this.again.unref()
   }
 
   private stamps(folder: string): [string, string][] {
@@ -126,13 +132,14 @@ export class FolderWatcher {
     for (const [p, s] of this.stamps(folder)) this.seen.set(p, s)
   }
 
-  private touchUnseen(folder: string): void {
-    try {
-      for (const [p, s] of this.stamps(folder))
-        if (this.seen.get(p) !== s && !this.timers.has(p)) this.touch(p, folder)
-    } catch (e) {
-      this.onProblem(folder, (e as Error).message)
-    }
+  touchUnseen(): void {
+    for (const folder of this.watchers.keys())
+      try {
+        for (const [p, s] of this.stamps(folder))
+          if (this.seen.get(p) !== s && !this.timers.has(p)) this.touch(p, folder)
+      } catch (e) {
+        this.onProblem(folder, (e as Error).message)
+      }
   }
 
   // A folder that is missing (unplugged drive, renamed) is tried again every 30 s.
@@ -169,6 +176,7 @@ export class FolderWatcher {
     for (const w of this.watchers.values()) w.close()
     for (const t of this.timers.values()) clearTimeout(t)
     if (this.retry) clearTimeout(this.retry)
+    if (this.again) clearTimeout(this.again)
     this.watchers.clear()
     this.timers.clear()
     this.seen.clear()
