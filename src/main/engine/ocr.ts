@@ -59,10 +59,31 @@ const MAC_SCRIPT = String.raw`ObjC.import('Foundation')
 ObjC.import('AppKit')
 ObjC.import('Vision')
 ObjC.import('PDFKit')
+// Vision fails on a Mac whose graphics chip it cannot use, unless it is told not to try.
+const ways = [
+  () => {},
+  (ask) => (ask.usesCPUOnly = true),
+  (ask) => {
+    ask.usesCPUOnly = true
+    ask.recognitionLevel = 1
+  }
+]
+let first = 0
 function words(handler) {
-  const ask = $.VNRecognizeTextRequest.alloc.init
-  ask.usesLanguageCorrection = true
-  handler.performRequestsError($.NSArray.arrayWithObject(ask), null)
+  for (let i = first; i < ways.length; i++) {
+    const ask = $.VNRecognizeTextRequest.alloc.init
+    ask.usesLanguageCorrection = true
+    ways[i](ask)
+    const why = Ref()
+    if (handler.performRequestsError($.NSArray.arrayWithObject(ask), why)) {
+      first = i
+      return linesOf(ask)
+    }
+    console.log('Way ' + i + ': ' + ObjC.unwrap(why[0].localizedDescription))
+  }
+  return ''
+}
+function linesOf(ask) {
   const lines = []
   for (let i = 0; i < ask.results.count; i++) {
     const best = ask.results.objectAtIndex(i).topCandidates(1)
@@ -90,6 +111,7 @@ function run(argv) {
     try {
       out[path] = read(path)
     } catch (e) {
+      console.log(e)
       out[path] = ''
     }
   }
@@ -152,8 +174,14 @@ function run(batch: { file: string; done: (text: string) => void }[]): Promise<v
               '-List',
               list
             ],
-        { windowsHide: true, timeout: 20_000 + batch.length * 8_000, maxBuffer: 32 * 1024 * 1024 },
-        (error, stdout) => {
+        {
+          windowsHide: true,
+          timeout: (isMac ? 40_000 : 20_000) + batch.length * 8_000,
+          maxBuffer: 32 * 1024 * 1024
+        },
+        (error, stdout, stderr) => {
+          if (error || stderr)
+            console.error('Could not read a picture', error?.message ?? '', stderr)
           let out: Record<string, string> = {}
           if (!error) {
             try {

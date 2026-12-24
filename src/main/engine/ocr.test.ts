@@ -18,5 +18,5 @@ describe.skipIf(process.platform === 'linux')('reading pictures', () => {
     const bad = path.join(dir, 'broken.jpg')
     writeFileSync(bad, 'not a picture')
     expect(await readText(bad, 'jpg')).toBe('')
-  }, 30_000)
+  }, 60_000)
 })
