@@ -33,25 +33,75 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run ${{ matrix.script }} -- --publish never
-      - name: Open the packaged Mac app
-        if: runner.os == 'macOS'
-        run: |
-          hdiutil attach dist/*-arm64.dmg -nobrowse -mountpoint /tmp/tidy-dmg
-          cp -R /tmp/tidy-dmg/Tidy.app /tmp/Tidy.app
-          hdiutil detach /tmp/tidy-dmg
-          codesign --verify --deep --strict /tmp/Tidy.app
-          open /tmp/Tidy.app
-          sleep 15
-          pgrep -f /tmp/Tidy.app/Contents/MacOS/Tidy
       - uses: actions/upload-artifact@v4
         with:
           name: tidy-${{ matrix.name }}
           path: ${{ matrix.files }}
           if-no-files-found: error
 
+  try-windows:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tidy-windows
+          path: files
+      - name: Install and use the app
+        shell: pwsh
+        run: |
+          Start-Process (Get-Item files/*-setup.exe) -ArgumentList '/S' -Wait
+          Stop-Process -Name tidy -ErrorAction SilentlyContinue
+          node scripts/smoke.mjs "$env:LOCALAPPDATA/Programs/tidy/tidy.exe" window.png
+          exit $LASTEXITCODE
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-windows
+          path: window.png
+
+  try-mac:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+          - os: macos-15-intel
+            arch: x64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: tidy-mac
+          path: files
+      - name: Install and use the app
+        run: |
+          hdiutil attach files/*-${{ matrix.arch }}.dmg -nobrowse -mountpoint /tmp/tidy-dmg
+          cp -R /tmp/tidy-dmg/Tidy.app /Applications/
+          hdiutil detach /tmp/tidy-dmg
+          codesign --verify --deep --strict --verbose=2 /Applications/Tidy.app
+          node scripts/smoke.mjs /Applications/Tidy.app/Contents/MacOS/Tidy window.png
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: window-mac-${{ matrix.arch }}
+          path: window.png
+
   release:
     if: github.ref_type == 'tag'
-    needs: build
+    needs: [build, try-windows, try-mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -60,6 +110,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: files
+          pattern: tidy-*
           merge-multiple: true
       - name: Check the tag matches the version in package.json
         run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
