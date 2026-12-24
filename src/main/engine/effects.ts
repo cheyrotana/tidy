@@ -1,4 +1,4 @@
-import { promises as fs } from 'node:fs'
+import { promises as fs } from 'original-fs'
 import { homedir } from 'node:os'
 import path from 'node:path'
 import { keepTogether } from './drive'
