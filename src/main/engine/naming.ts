@@ -75,7 +75,7 @@ export function smartName(fileName: string, about: About, plain: Set<string>): s
   if (subject && at >= 0) better = words.with(at, subject).join(' ')
   else if (vague(name)) {
     const found = about.kind === 'spreadsheets' ? null : titleLine(about.text)
-    const title = found && withoutRepeat(name, found)
+    const title = found && !/^\p{Ll}/u.test(found) ? withoutRepeat(name, found) : null
     if (title && !vague(title))
       better = title.toLowerCase().includes(name.toLowerCase()) ? title : `${name} – ${title}`
     else if (subject) better = `${subject} – ${name}`

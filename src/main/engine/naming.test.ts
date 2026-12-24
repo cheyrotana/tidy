@@ -44,6 +44,9 @@ describe('smart names', () => {
     expect(name('chapter_3.pdf', { text: 'Routing Protocols Explained\nA router…' })).toBe(
       'Chapter 3 – Routing Protocols Explained.pdf'
     )
+    expect(name('hw1.pdf', { subject: 'Networking', text: 'and then the router sends' })).toBe(
+      'Networking – Homework 1.pdf'
+    )
     expect(name('hw1.pdf', { subject: 'Networking' })).toBe('Networking – Homework 1.pdf')
     expect(name('ML_Report.pdf', { subject: 'Machine Learning' })).toBe(
       'Machine Learning Report.pdf'
