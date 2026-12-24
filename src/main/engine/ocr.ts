@@ -151,13 +151,36 @@ function flush(): void {
   running = running.then(() => run(batch))
 }
 
-function run(batch: { file: string; done: (text: string) => void }[]): Promise<void> {
+type Texts = Record<string, string>
+
+async function run(batch: { file: string; done: (text: string) => void }[]): Promise<void> {
+  const texts = await readApart(
+    batch.map((b) => b.file),
+    readTogether
+  )
+  for (const b of batch) b.done(texts[b.file] ?? '')
+}
+
+/** One damaged picture can end the whole reader, so the others are read again without it. */
+export async function readApart(
+  files: string[],
+  read: (files: string[]) => Promise<Texts | null>
+): Promise<Texts> {
+  const texts = await read(files)
+  if (texts || files.length < 2) return texts ?? {}
+  const half = Math.ceil(files.length / 2)
+  return {
+    ...(await readApart(files.slice(0, half), read)),
+    ...(await readApart(files.slice(half), read))
+  }
+}
+
+function readTogether(files: string[]): Promise<Texts | null> {
   return new Promise((resolve) => {
     try {
       dir ??= mkdtempSync(path.join(os.tmpdir(), 'tidy-ocr-'))
       const script = path.join(dir, isMac ? 'ocr.js' : 'ocr.ps1')
       const list = path.join(dir, `list-${Date.now()}.txt`)
-      const files = batch.map((b) => b.file)
       writeFileSync(script, isMac ? MAC_SCRIPT : '\ufeff' + SCRIPT, 'utf8')
       writeFileSync(list, isMac ? files.join('\n') : '\ufeff' + files.join('\r\n'), 'utf8')
       execFile(
@@ -176,27 +199,22 @@ function run(batch: { file: string; done: (text: string) => void }[]): Promise<v
             ],
         {
           windowsHide: true,
-          timeout: (isMac ? 40_000 : 20_000) + batch.length * 8_000,
+          timeout: (isMac ? 40_000 : 20_000) + files.length * 8_000,
           maxBuffer: 32 * 1024 * 1024
         },
         (error, stdout, stderr) => {
           if (error || stderr)
-            console.error('Could not read a picture', error?.message ?? '', stderr)
-          let out: Record<string, string> = {}
-          if (!error) {
-            try {
-              out = JSON.parse(stdout.trim() || '{}') as Record<string, string>
-            } catch {
-              out = {}
-            }
+            console.error('Could not read a picture', error?.signal ?? error?.code ?? '', stderr)
+          if (error) return resolve(isMac && !error.killed ? null : {})
+          try {
+            resolve(JSON.parse(stdout.trim() || '{}') as Texts)
+          } catch {
+            resolve({})
           }
-          for (const b of batch) b.done(out[b.file] ?? '')
-          resolve()
         }
       )
     } catch {
-      for (const b of batch) b.done('')
-      resolve()
+      resolve({})
     }
   })
 }
