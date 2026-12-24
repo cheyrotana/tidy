@@ -251,6 +251,12 @@ const READS_LIKE = { score: 0.12, margin: 0.04 }
 const TAUGHT = 0.25
 
 export const allTypes = (mine: WordList[]): WordList[] => merged(mine, TYPES)
+export const plainWords = (types: WordList[]): Set<string> =>
+  new Set([
+    ...COMMON,
+    ...VAGUE,
+    ...types.flatMap((t) => [t.name, ...t.keywords]).flatMap((w) => w.toLowerCase().split(/\s+/))
+  ])
 export const PLAIN_FOLDERS = [...Object.values(BY_KIND), 'Coursework']
 
 export interface Taught {
@@ -541,6 +547,8 @@ export function organize(
       kind: 'move',
       file,
       to,
+      subject,
+      type,
       ruleId: 'organize',
       ruleName:
         names.join(' · ') +

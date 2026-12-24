@@ -503,8 +503,8 @@ export default function SettingsScreen(): React.JSX.Element {
           />
         )}
         <Switch
-          title="Rename unclear files"
-          hint="scan0042.pdf becomes Invoice 2291.pdf"
+          title="Clear file names"
+          hint="chapter_3 (1).pdf becomes Chapter 3 – Routing Protocols.pdf"
           on={settings.betterNames}
           set={(v) => void set('betterNames', v)}
         />

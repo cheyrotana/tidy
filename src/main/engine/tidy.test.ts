@@ -467,7 +467,7 @@ describe('sorting only when asked', () => {
     put(folder, 'ML_Report.pdf')
     const [plan] = await tidy.preview(folder)
     expect(plan.kind === 'move' && plan.to).toBe(
-      path.join(drive, 'Machine Learning', 'Reports', 'ML_Report.pdf')
+      path.join(drive, 'Machine Learning', 'Reports', 'Machine Learning Report.pdf')
     )
     await tidy.stop()
   })

@@ -42,7 +42,8 @@ import {
 import { setOcr } from './ocr'
 import { existingFolders, type Existing } from './existing'
 import { learn, recall } from './learn'
-import { allTypes, organize, PLAIN_FOLDERS, type Doc } from './organize'
+import { smartName } from './naming'
+import { allTypes, organize, PLAIN_FOLDERS, plainWords, type Doc } from './organize'
 import { BIN, isMac } from './platform'
 import { wordsOf } from './similar'
 import { SearchIndex } from './search'
@@ -613,10 +614,25 @@ export class Tidy {
       .map((l) => ({ folder: l.folder, words: l.text ?? [] }))
     const existing = await looking
     for (const plan of organize(docs, this.sortTo(), topics, types, taught, existing).values())
-      plans.push(
-        categoryOf(plan.file.name, plan.file.ext) === 'images' ? plan : await this.renamed(plan)
-      )
-    return plans
+      plans.push(plan)
+    return this.settings.betterNames ? this.named(plans, docs) : plans
+  }
+
+  private named(plans: Plan[], docs: Doc[]): Plan[] {
+    const texts = new Map(docs.map((d) => [d.file.path, d.text]))
+    const plain = plainWords(allTypes(this.settings.types))
+    return plans.map((plan) => {
+      if (plan.kind !== 'move' || !['organize', 'learned'].includes(plan.ruleId)) return plan
+      const { name, ext, path: from, mtimeMs } = plan.file
+      const about = {
+        kind: categoryOf(name, ext),
+        text: texts.get(from) ?? '',
+        subject: plan.subject ?? null,
+        type: plan.type ?? null,
+        mtimeMs
+      }
+      return { ...plan, to: path.join(path.dirname(plan.to), smartName(name, about, plain)) }
+    })
   }
 
   private async planIn(

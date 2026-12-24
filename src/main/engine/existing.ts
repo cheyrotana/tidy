@@ -19,7 +19,7 @@ export function sameName(name: string): string {
   return n.length >= 3 && n.endsWith('s') ? n.slice(0, -1) : n
 }
 
-function initials(name: string): string | null {
+export function initials(name: string): string | null {
   const words = name
     .toLowerCase()
     .split(/\s+/)

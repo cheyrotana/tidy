@@ -219,16 +219,19 @@ export function unclearName(base: string): boolean {
 }
 
 const NUMBERED =
-  /\b(invoice|receipt|order|ticket|booking|statement|contract)\s*(no\.?|number|#)?\s*[:#]?\s*([A-Z0-9][A-Z0-9-]{2,})/i
+  /\b(invoice|receipt|order|ticket|booking|statement|contract)\s*(no\.?|number|#)?\s*[:#]?\s*((?=[A-Z-]*\d)[A-Z0-9][A-Z0-9-]{2,})/i
 
-function titleLine(text: string): string | null {
+const LETTERHEAD =
+  /\b(university|academy|institute|faculty|department|ministry|kingdom|school of|student|lecturer|teacher|professor|instructor|submitted|prepared|presented|written) ?(by)?\b|^(name|date|group|id|class|subject|course|title)\b.*:/i
+
+export function titleLine(text: string): string | null {
   for (const raw of text.slice(0, 1500).split(/\n|\s{3,}/)) {
     const line = raw.replace(/\s+/g, ' ').trim()
     const words = line.split(' ')
     const letters = line.replace(/[^\p{L}]/gu, '').length
     if (words.length < 2 || words.length > 10 || line.length < 6 || line.length > 70) continue
     if (/\b(in|of|and|the|a|an|is|are|for|to|by|with|on|at|edition)$/i.test(line)) continue
-    if (/^(to|for|dear) |left blank/i.test(line)) continue
+    if (/^(to|for|dear) |left blank/i.test(line) || LETTERHEAD.test(line)) continue
     if (letters < line.length * 0.6 || /^(page|p\.)\s*\d/i.test(line)) continue
     return line
   }

@@ -7,7 +7,8 @@ import {
   HomeIcon,
   MoveIcon,
   RefreshIcon,
-  UndoAllIcon
+  UndoAllIcon,
+  XIcon
 } from '../components/icons'
 import { FileTile } from '../components/FileTile'
 import SortTo from '../components/SortTo'
@@ -69,6 +70,13 @@ export default function Review({
     setPlans(plans.map((x) => (x.file.path === p.file.path ? next : x)))
     setSelected((s) => new Set([...s, p.file.path]))
   }
+  const keepName = (p: Plan): void =>
+    setPlans(
+      (all) =>
+        all?.map((x) =>
+          x === p && x.kind === 'move' ? { ...x, to: joinPath(folderOf(x.to), x.file.name) } : x
+        ) ?? null
+    )
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [busy, setBusy] = useState(false)
   const [result, setResult] = useState<ActivityEntry[] | null>(null)
@@ -304,12 +312,22 @@ export default function Review({
                       </>
                     }
                     action={
-                      <Button
-                        size="sm"
-                        icon={<MoveIcon />}
-                        label="Put it somewhere else…"
-                        onClick={() => void elsewhere(p)}
-                      />
+                      <div className="flex gap-2">
+                        {newName !== p.file.name && (
+                          <Button
+                            size="sm"
+                            icon={<XIcon />}
+                            label="Keep the old name"
+                            onClick={() => keepName(p)}
+                          />
+                        )}
+                        <Button
+                          size="sm"
+                          icon={<MoveIcon />}
+                          label="Put it somewhere else…"
+                          onClick={() => void elsewhere(p)}
+                        />
+                      </div>
                     }
                   />
                 )

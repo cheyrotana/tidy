@@ -195,7 +195,15 @@ export interface FileInfo {
 }
 
 export type Plan =
-  | { kind: 'move'; file: FileInfo; to: string; ruleId: string; ruleName: string }
+  | {
+      kind: 'move'
+      file: FileInfo
+      to: string
+      ruleId: string
+      ruleName: string
+      subject?: string | null
+      type?: string | null
+    }
   | { kind: 'trash'; file: FileInfo; ruleId: string; ruleName: string; reason: string }
   | { kind: 'none'; file: FileInfo; reason: string; ruleId?: string; ruleName?: string }
 
