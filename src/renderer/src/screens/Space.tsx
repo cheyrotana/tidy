@@ -8,7 +8,7 @@ import {
   FolderIcon,
   OpenIcon,
   SearchIcon,
-  UndoIcon,
+  LastSortIcon,
   XIcon
 } from '../components/icons'
 import { Tiles } from '../components/Banner'
@@ -265,9 +265,9 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
             result.batch &&
             undone === null && (
               <Button
-                label="Put the older versions back"
+                label="Put back the older versions"
                 size="sm"
-                icon={<UndoIcon />}
+                icon={<LastSortIcon />}
                 onClick={() =>
                   void window.api
                     .undoBatch(result.batch!)

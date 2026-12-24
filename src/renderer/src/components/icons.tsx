@@ -93,6 +93,7 @@ export const EyeIcon = svg(
 )
 export const RefreshIcon = svg(<path d="M20 11a8 8 0 1 0-2 6M20 5v6h-6" />)
 export const NextIcon = svg(<path d="M9 6l6 6-6 6" />)
+export const LastSortIcon = svg(<path d="M3 12a9 9 0 1 0 2.6-6.4L3 8M3 3v5h5M12 7.5V12l3 2" />)
 export const UndoAllIcon = svg(<path d="M12 14L7 9l5-5M7 14L2 9l5-5M7 9h9a5 5 0 0 1 0 10h-3" />)
 export const GripIcon = svg(
   <path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" strokeWidth="3" />

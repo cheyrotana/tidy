@@ -96,9 +96,9 @@ export async function capture(win: BrowserWindow, tidy: Tidy): Promise<void> {
   await click(`b.getAttribute('aria-label') === 'How to use Tidy'`)
   await shot('4b-guide')
   await click(`b.getAttribute('aria-label') === 'Close the guide'`)
-  await click(`b.ariaLabel === 'Undo everything'`)
+  await click(`b.ariaLabel?.startsWith('Put back everything')`)
   await shot('4c-ask')
-  await click(`b.ariaLabel === 'Yes, undo all'`)
+  await click(`b.ariaLabel === 'Yes, put back everything'`)
   await wait(900)
   await shot('4d-back')
   await click(`b.ariaLabel === 'Find a file (Ctrl+K)'`)
@@ -321,9 +321,9 @@ export async function endToEnd(
       // Undo from the window.
       const undone = await js<boolean>(`(() => {
       const li = [...document.querySelectorAll('li')].find(l => l.innerText.includes('week1-notes.pdf'))
-      const b = li && [...li.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Undo'))
+      const b = li && [...li.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') || '').startsWith('Put back'))
       if (b) b.click(); return !!b })()`)
-      check('press Undo in the window', undone)
+      check('press Put back in the window', undone)
       await wait(800)
       check('undo put the file back', existsSync(join(dl, 'week1-notes.pdf')) && !existsSync(filed))
       await settle()
@@ -699,8 +699,8 @@ export async function endToEnd(
 
     // The whole clean-up undone from its screen.
     check(
-      'press Undo this whole clean-up',
-      await click(`(b.ariaLabel || b.textContent).includes('Undo this whole clean-up')`)
+      'press Put back this sort',
+      await click(`(b.ariaLabel || b.textContent).includes('Put back this sort')`)
     )
     const undoUntil = Date.now() + 15000
     while (!(await text()).includes('put back') && Date.now() < undoUntil) await wait(100)

@@ -9,6 +9,7 @@ import {
   FolderIcon,
   MoveIcon,
   OpenIcon,
+  LastSortIcon,
   UndoAllIcon,
   UndoIcon,
   XIcon
@@ -131,7 +132,7 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
             size="sm"
             icon={<UndoIcon />}
             disabled={busy}
-            label="Undo: put it back"
+            label="Put back this file"
             onClick={() => void run(() => window.api.undo(e.id))}
           />
         </span>
@@ -152,7 +153,7 @@ function UndoAll({
   return (
     <>
       <Button
-        label="Undo everything"
+        label={`Put back everything: ${files(count)}`}
         size="sm"
         icon={<UndoAllIcon />}
         disabled={asking}
@@ -163,7 +164,7 @@ function UndoAll({
           <Scene
             bare
             kind="ask"
-            title={`Put ${files(count)} back?`}
+            title={`Put back everything? ${files(count)}`}
             left={
               <Button
                 label="Leave them"
@@ -174,7 +175,7 @@ function UndoAll({
             }
             right={
               <Button
-                label="Yes, undo all"
+                label="Yes, put back everything"
                 size="round"
                 icon={<CheckIcon />}
                 variant="primary"
@@ -215,11 +216,8 @@ export default function Home({
   const [held] = useLive(async () => (await window.api.inbox()).map((i) => i.plan))
   const [activity] = useLive(() => window.api.activity(40))
   const waiting = plans?.filter((p) => p.kind !== 'none' && !leftAlone.has(p.file.path)) ?? []
-  const latest = activity?.find((e) => e.kind === 'moved' && !e.undoneAt)
-  const lastBatch = latest?.batch
-    ? (activity ?? []).filter((e) => e.batch === latest.batch && e.kind === 'moved' && !e.undoneAt)
-        .length
-    : 0
+  const [lastSort] = useLive(lastSorted)
+  const lastBatch = lastSort?.entries.length ?? 0
 
   return (
     <div className="parts flex flex-1 flex-col gap-5 pb-8">
@@ -279,9 +277,9 @@ export default function Home({
             <h2 className="m-0 mr-auto text-[15px] font-bold">Recently sorted</h2>
             {lastBatch > 1 && (
               <Button
-                label={`Put back the last ${lastBatch} (${CTRL}Z)`}
+                label={`Put back the last sort: ${files(lastBatch)} (${CTRL}Z)`}
                 size="sm"
-                icon={<UndoIcon />}
+                icon={<LastSortIcon />}
                 onClick={() => void lastSorted().then(onBack)}
               />
             )}

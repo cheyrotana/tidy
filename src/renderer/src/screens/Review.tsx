@@ -7,7 +7,7 @@ import {
   HomeIcon,
   MoveIcon,
   RefreshIcon,
-  UndoAllIcon,
+  LastSortIcon,
   XIcon
 } from '../components/icons'
 import { FileTile } from '../components/FileTile'
@@ -274,9 +274,9 @@ export default function Review({
               <>
                 {batch && result.some((e) => e.kind === 'moved') && (
                   <Button
-                    label={`Undo all ${done}`}
+                    label={`Put back this sort: ${files(movedOf(result).length)}`}
                     size="sm"
-                    icon={<UndoAllIcon />}
+                    icon={<LastSortIcon />}
                     onClick={() => setUndoing(true)}
                   />
                 )}

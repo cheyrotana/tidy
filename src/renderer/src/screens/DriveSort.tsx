@@ -9,7 +9,7 @@ import {
   UpIcon,
   FolderIcon,
   HomeIcon,
-  UndoAllIcon,
+  LastSortIcon,
   XIcon
 } from '../components/icons'
 import { Blocks } from '../components/Banner'
@@ -205,9 +205,9 @@ export default function DriveSort({
               <>
                 {batch && done.some((d) => d.kind === 'moved') && (
                   <Button
-                    label="Undo this whole clean-up"
+                    label={`Put back this sort: ${files(movedOf(done).length)}`}
                     size="sm"
-                    icon={<UndoAllIcon />}
+                    icon={<LastSortIcon />}
                     onClick={() => setUndoing(true)}
                   />
                 )}
