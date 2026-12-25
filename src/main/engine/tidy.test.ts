@@ -209,7 +209,7 @@ describe('Tidy', () => {
     await tidy.stop()
   })
 
-  it('does not sign up to start with Windows before setup is finished', async () => {
+  it('starts at login only once that is switched on', async () => {
     const calls: boolean[] = []
     const deps = {
       known,
@@ -222,12 +222,14 @@ describe('Tidy', () => {
     first.start()
     expect(calls).toEqual([])
     await first.saveSettings({ ...first.settings, paused: false })
-    expect(calls).toEqual([true])
+    expect(calls).toEqual([false])
+    await first.saveSettings({ ...first.settings, runAtLogin: true })
+    expect(calls).toEqual([false, true])
     await first.stop()
     // Next launch, setup is done: it is kept in step with the setting straight away.
     const second = new Tidy({ ...deps, setRunAtLogin: (on) => calls.push(on) })
     second.start()
-    expect(calls).toEqual([true, true])
+    expect(calls).toEqual([false, true, true])
     await second.stop()
   })
 

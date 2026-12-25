@@ -72,7 +72,7 @@ export function defaultSettings(known: KnownFolders): Settings {
     duplicates: 'trash',
     skipShortcuts: true,
     notify: true,
-    runAtLogin: true,
+    runAtLogin: false,
     paused: false,
     watchAppFolders: true,
     betterNames: true,
