@@ -27,6 +27,7 @@ const FEW = 3
 const PER_FOLDER = 6
 const MAX_FOLDERS = 300
 const SETTLE_MS = 3000
+const LOOK_AGAIN_MS = 1000
 const TOO_MANY = 500
 const REST_SHARE = 2
 const REST_MS = 50
@@ -52,6 +53,8 @@ export class SearchIndex {
   full = false
   private textSize = 0
   private watchers: FSWatcher[] = []
+  private watched: string | null = null
+  private again: NodeJS.Timeout | null = null
   private skipped: string[] = []
   private touched = new Set<string>()
   private touchTimer: NodeJS.Timeout | null = null
@@ -93,20 +96,31 @@ export class SearchIndex {
 
   /** New and changed files show up in the search a few seconds later. */
   private watch(roots: string[]): void {
+    const wanted = roots.join('\n')
+    if (this.closed || this.watched === wanted) return
     this.watchers.splice(0).forEach((w) => w.close())
-    if (this.closed) return
+    this.watched = wanted
     // Watching a whole drive would stop Windows from ejecting it.
     for (const root of roots.filter((r) => !isDrive(r))) {
       try {
         const w = watch(root, { recursive: true, persistent: false }, (_event, name) => {
           if (name) this.touch(root, name.toString(), roots)
         })
-        w.on('error', () => w.close())
+        w.on('error', () => {
+          w.close()
+          this.watched = null
+        })
         this.watchers.push(w)
       } catch {
         // Not there right now: the next full read finds it.
+        this.watched = null
       }
     }
+    // A file that arrives just before watching starts is never reported, and on a Mac just after.
+    this.again = setTimeout(() => {
+      this.build(roots).catch((e) => console.error('Could not read files', e))
+    }, LOOK_AGAIN_MS)
+    this.again.unref()
   }
 
   private wanted(root: string, rel: string): boolean {
@@ -144,6 +158,7 @@ export class SearchIndex {
     this.closed = true
     this.watchers.splice(0).forEach((w) => w.close())
     if (this.touchTimer) clearTimeout(this.touchTimer)
+    if (this.again) clearTimeout(this.again)
   }
 
   get size(): number {
@@ -189,7 +204,8 @@ export class SearchIndex {
   }
 
   async build(roots: string[], onProgress?: (done: number) => void): Promise<void> {
-    if (this.building) return
+    if (this.building || this.closed) return
+    if (this.again) clearTimeout(this.again)
     this.building = true
     try {
       const seen = new Set<string>()

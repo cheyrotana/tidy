@@ -3,7 +3,8 @@ import os from 'node:os'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { DEFAULT_TYPES } from './content'
-import { indexDrive, keepTogether, planDrive, walkDrive } from './drive'
+import { indexDrive, keepTogether, planDrive, planOnDrive, walkDrive } from './drive'
+import { fileInfo } from './plan'
 
 /** A pretend drive D: with programs, code, organised school folders and a messy Downloads. */
 let D = ''
@@ -52,6 +53,11 @@ beforeAll(() => {
   put('Downloads/Invoice-2291.pdf')
   put('Downloads/vlc-installer.exe')
   put('Downloads/Networking/tcp handshake.png')
+  put('Downloads/Trip/Database Assignment 9.docx')
+  put('Downloads/Telegram Desktop/Networking Lab 8.pdf')
+  put('Downloads/Telegram Desktop/docs/Networking Lab 9.pdf')
+  put('useless/Networking Lab 10.pdf')
+  put('Media/Networking Lab 11.pdf')
   put('Cloning Voice.rar')
   put('Downloads/movie.mp4.crdownload')
   // Lying in Downloads: an installer next to a stray .dll is not a program.
@@ -154,11 +160,21 @@ describe('sorting a whole drive', () => {
     )
   })
 
-  it('gathers a stray copy of a folder into its real home', async () => {
-    const moves = await plan()
-    expect(moves.get(path.join('Downloads', 'Networking', 'tcp handshake.png'))).toBe(
-      path.join('School', 'Y4', 'Networking', 'tcp handshake.png')
-    )
+  it('leaves every file that is already in a folder', async () => {
+    const from = new Set([...(await plan()).keys()].map((k) => path.dirname(k)))
+    expect([...from].sort()).toEqual(['.', 'Downloads'])
+  })
+
+  it('files what an app has just saved, but nothing in a folder inside there', async () => {
+    const index = indexDrive(await walkDrive(D), [], DEFAULT_TYPES)
+    const at = (rel: string): ReturnType<typeof planOnDrive> => {
+      const p = path.join(D, rel)
+      return planOnDrive(fileInfo(p, path.dirname(p), 1, 0), index, DEFAULT_TYPES)
+    }
+    expect(await at('Downloads/Telegram Desktop/Networking Lab 8.pdf')).toMatchObject({
+      to: path.join(D, 'School', 'Y4', 'Networking', 'Labs', 'Networking Lab 8.pdf')
+    })
+    expect(await at('Downloads/Telegram Desktop/docs/Networking Lab 9.pdf')).toBeNull()
   })
 
   it('leaves files that are already organised where they are', async () => {

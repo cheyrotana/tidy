@@ -41,7 +41,8 @@ import { whyKeep } from './engine/removable'
 import { Sizes } from './engine/sizes'
 import { stillFits, suggest, type Places } from './engine/suggest'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
-import { Tidy, unsafeFolder } from './engine/tidy'
+import { Tidy } from './engine/tidy'
+import { unsafeFolder } from './engine/unsafe'
 import {
   capture,
   endToEnd,

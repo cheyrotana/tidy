@@ -104,6 +104,18 @@ describe('sorting into folders that already exist', () => {
     expect(await goes('My-CV.pdf')).toBe('home/Documents/CV')
   })
 
+  it('uses the folder for a kind of file at the top of the place it sorts into', async () => {
+    make('D/Installers/old.exe')
+    make('D/Images/old.jpg')
+    make('D/Backup/Archives/old.zip')
+    make('E/Archives/old.zip')
+    make('D/Documents/old.pdf')
+    expect(await goes('SomeTool.exe')).toBe('D/Installers')
+    expect(await goes('holiday.jpg')).toMatch(/^D\/Images\/\d{4}$/)
+    expect(await goes('holiday.rar')).toBe('D/Zip Files')
+    expect(await goes('Lunch menu.pdf')).toBe('D/Unsorted Documents')
+  })
+
   it('knows other words for a type', async () => {
     make('E/Resume/old.pdf')
     expect(await goes('My-CV.pdf')).toBe('E/Resume')

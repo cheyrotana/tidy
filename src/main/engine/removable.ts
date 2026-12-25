@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { KnownFolders } from './template'
 import { inPackage } from './drive'
 import { isDrive } from './platform'
-import { unsafeFolder } from './tidy'
+import { unsafeFolder } from './unsafe'
 
 const SYSTEM = [
   /^[a-z]:\\(windows|windows\.old|\$[^\\]*|program files|program files \(x86\)|programdata|recovery|boot|efi|perflogs|msocache|config\.msi|system volume information|documents and settings)(\\|$)/,
