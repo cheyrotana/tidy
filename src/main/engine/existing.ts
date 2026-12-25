@@ -6,6 +6,7 @@ export interface Existing {
   topics: WordList[]
   topicHome(topic: string): string | null
   place(topic: string | null, type: string | null): string | null
+  kindHome(names: string[]): string | null
 }
 
 const MAX_DEPTH = 4
@@ -97,5 +98,11 @@ export function existingFolders(
     return kids.some((f) => typeNames.has(sameName(f.name))) ? path.join(home, type) : home
   }
 
-  return { topics: [...topics.values()], topicHome, place }
+  const top = path.resolve(sortTo).toLowerCase()
+  const kindHome = (names: string[]): string | null =>
+    names
+      .flatMap((n) => byName.get(sameName(n)) ?? [])
+      .find((f) => path.dirname(f.path).toLowerCase() === top)?.path ?? null
+
+  return { topics: [...topics.values()], topicHome, place, kindHome }
 }

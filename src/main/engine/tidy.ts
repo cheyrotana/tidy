@@ -26,7 +26,7 @@ import { betterName, canRead, classify, readText, unclearName } from './content'
 import {
   APP_SAVE_FOLDERS,
   indexDrive,
-  isDump,
+  isLanding,
   keepTogether,
   planDrive,
   planOnDrive,
@@ -484,7 +484,7 @@ export class Tidy {
     }
     const watch = [
       root,
-      ...map.folders.filter((f) => f.depth === 1 && isDump(f.name)).map((f) => f.path)
+      ...map.folders.filter((f) => f.depth === 1 && isLanding(f.name)).map((f) => f.path)
     ]
     return {
       root,
@@ -899,7 +899,7 @@ export class Tidy {
         if (entry.kind === 'moved' && entry.to) this.search.moved(entry.from, entry.to)
         if (entry.kind === 'trashed' || entry.kind === 'duplicate') this.search.forget(entry.from)
         // New folders on a drive: learn its layout again next time.
-        if (plan.ruleId === BUILT_IN.drive || plan.ruleId === BUILT_IN.gather) this.drives.clear()
+        if (plan.ruleId === BUILT_IN.drive) this.drives.clear()
         if (this.inboxItems.delete(k)) wasWaiting = true
         done.push(entry)
         this.store.log(entry)

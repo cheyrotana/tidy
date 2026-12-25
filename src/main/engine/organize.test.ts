@@ -79,6 +79,17 @@ describe('folders named after what files are about', () => {
     )
   })
 
+  it('trusts the course a file says it is for over other words in it', () => {
+    const page = 'html css javascript frontend backend '.repeat(10)
+    const lab = (line: string): string =>
+      `# Lab 5: From Beautiful Soup to a real Scrapy project\n${line}\n${page}`
+    const name = 'Lab5_Scraping_Student.ipynb'
+    expect(where(name, lab('**Course:** Information Retrieval (IR 2026)  |  **Week 5**'))).toBe(
+      'Information Retrieval/Labs'
+    )
+    expect(where(name, lab('Of course, information retrieval helps'))).toBe('Web Development/Labs')
+  })
+
   it('is not misled by one word repeated in the text', () => {
     const spec = `Module Spec: Sales. Purpose and scope of checkout. ${'tenant vat '.repeat(20)}`
     expect(where('Sale.docx', spec)).toBe('Software Engineering/Specifications')

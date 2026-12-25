@@ -13,8 +13,7 @@ import { BUILT_IN } from '../../shared/planIds'
  * - Programs, games and code projects are never entered: moving one file out of them breaks them.
  * - Folder names on the drive become topics, so a networking lab found in D:\Downloads goes to
  *   the D:\School\Y4\Networking folder that is already there (into a Labs folder inside it).
- * - Files already inside a folder for their topic stay where they are.
- * - Stray copies of a folder (D:\Downloads\Networking) are gathered into its real home.
+ * - Only loose files are sorted: at the top of the drive, or of D:\Downloads. A file already in any other folder was put there, so it stays.
  */
 
 /** Folders chat and other apps save into, inside Downloads or Documents. */
@@ -227,6 +226,7 @@ const one = (s: string): string => {
 const GENERIC_ONE = new Set([...GENERIC].map((g) => one(g)))
 
 export const isDump = (name: string): boolean => DUMP.test(norm(name))
+export const isLanding = (name: string): boolean => /^(downloads?|desktop)$/.test(norm(name))
 
 function isTopicName(name: string, typeNames: Set<string>): boolean {
   const n = norm(name)
@@ -505,21 +505,22 @@ function ancestors(root: string, folder: string): string[] {
   return rel && !rel.startsWith('..') ? rel.split(path.sep).map(norm) : []
 }
 
-/**
- * Where one file on the drive should go, or null to leave it. Files in dump folders (and at the
- * top of the drive) are always sorted. Files in folders named after a topic are left alone. Files
- * in folders with plain names (Documents, Media) move only when their topic or type is clear.
- */
+const isAppFolder = (name: string): boolean => APP_SAVE_FOLDERS.some((n) => norm(n) === norm(name))
+
+function isLoose(root: string, folder: string): boolean {
+  const [top, ...deeper] = ancestors(root, folder)
+  return top === undefined || (isLanding(top) && !deeper.length)
+}
+
+/** Where one loose file on the drive should go, or null to leave it. */
 export async function planOnDrive(
   file: FileInfo,
   index: DriveIndex,
   types: WordList[],
   readContent = true
 ): Promise<Plan | null> {
-  const parts = ancestors(index.root, file.folder)
-  const loose = parts.length === 0 || parts.some((p) => DUMP.test(p))
-  const typeNames = new Set(types.map((t) => one(t.name)))
-  if (!loose && parts.some((p) => index.homes.has(p) || typeNames.has(one(p)))) return null
+  const appDir = isAppFolder(path.basename(file.folder))
+  if (!isLoose(index.root, appDir ? path.dirname(file.folder) : file.folder)) return null
   const where = file.folder.toLowerCase() + path.sep
   if (index.projectAreas.some((a) => where.startsWith(a))) return null
 
@@ -538,12 +539,12 @@ export async function planOnDrive(
   ) {
     guess.topic = null
   }
-  let folder: string | null = null
-  let label = ''
+  let folder: string
+  let label: string
   let subject: string | null = null
   let type: string | null = null
   // A topic learned from a folder name must be clear; the user's own topics may be a best guess.
-  if (guess.topic && (guess.sure || (loose && index.mine.has(norm(guess.topic))))) {
+  if (guess.topic && (guess.sure || index.mine.has(norm(guess.topic)))) {
     const home = index.homes.get(norm(guess.topic)) ?? path.join(index.root, guess.topic)
     folder = guess.type
       ? (childNamed(index, home, guess.type) ?? path.join(home, guess.type))
@@ -551,12 +552,11 @@ export async function planOnDrive(
     subject = guess.topic
     type = guess.type
     label = [subject, type].filter(Boolean).join(' · ')
-  } else if (guess.type && loose) {
-    // Organised folders only give up a file when its topic is clear, never by type alone.
+  } else if (guess.type) {
     folder = typeHome(index, guess.type)
     type = guess.type
     label = type
-  } else if (loose) {
+  } else {
     // Nothing about what it is: by kind, into a folder of that name if the drive has one.
     const kind = categoryOf(file.name, file.ext)
     if (kind === 'other') return null
@@ -565,11 +565,9 @@ export async function planOnDrive(
       (f) => !f.inDump && f.depth === 1
     )
     // Telegram Desktop's files are filed like the Downloads it sits in.
-    const appDir = APP_SAVE_FOLDERS.some((n) => norm(n) === norm(path.basename(file.folder)))
     folder = existing?.path ?? path.join(appDir ? path.dirname(file.folder) : file.folder, category)
     label = category
   }
-  if (!folder) return null
   const to = path.join(folder, file.name)
   if (to.toLowerCase() === file.path.toLowerCase()) return null
   const unsure = !!subject && !guess.sure
@@ -624,22 +622,7 @@ function typeHome(index: DriveIndex, type: string): string {
   return path.join(index.docsBase, type)
 }
 
-/** Stray copies of a topic folder, inside dump folders, gathered into the topic's home. */
-export function gatherPlans(index: DriveIndex): Map<string, string> {
-  const moves = new Map<string, string>() // stray folder -> home
-  for (const [k, home] of index.homes) {
-    for (const f of index.byName.get(k) ?? []) {
-      if (f.path === home || !(f.inDump || isDump(path.basename(path.dirname(f.path))))) continue
-      const h = home.toLowerCase() + path.sep
-      const s = f.path.toLowerCase() + path.sep
-      if (h.startsWith(s) || s.startsWith(h)) continue
-      moves.set(f.path, home)
-    }
-  }
-  return moves
-}
-
-/** Every move for a whole drive: gathered strays first, then each loose or misplaced file. */
+/** Every move for a whole drive: one for each loose file. */
 export async function planDrive(
   map: DriveMap,
   index: DriveIndex,
@@ -648,31 +631,12 @@ export async function planDrive(
   onProgress?: (done: number, total: number) => void,
   signal?: AbortSignal
 ): Promise<Plan[]> {
-  const strays = gatherPlans(index)
   const plans: Plan[] = []
-  const strayOf = (f: FileInfo): [string, string] | null => {
-    for (const [from, home] of strays) {
-      if (f.path.toLowerCase().startsWith(from.toLowerCase() + path.sep)) return [from, home]
-    }
-    return null
-  }
   let done = 0
-  const queue = map.files.filter((f) => !skip(f))
+  const queue = map.files.filter((f) => isLoose(map.root, f.folder) && !skip(f))
   const work = async (f: FileInfo): Promise<void> => {
-    const stray = strayOf(f)
-    if (stray) {
-      const [from, home] = stray
-      plans.push({
-        kind: 'move',
-        file: f,
-        to: path.join(home, path.relative(from, f.path)),
-        ruleId: BUILT_IN.gather,
-        ruleName: `Gathered into ${path.basename(home)}`
-      })
-    } else {
-      const p = await planOnDrive(f, index, types)
-      if (p) plans.push(p)
-    }
+    const p = await planOnDrive(f, index, types)
+    if (p) plans.push(p)
     if (++done % 50 === 0) onProgress?.(done, queue.length)
   }
   // A few at a time: reading PDFs is the slow part.

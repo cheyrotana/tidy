@@ -2,7 +2,6 @@ export const BUILT_IN = {
   content: 'content',
   learned: 'learned',
   drive: 'drive',
-  gather: 'gather',
   organize: 'organize',
   chosen: 'chosen',
   space: 'space'

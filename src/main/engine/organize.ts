@@ -1,7 +1,7 @@
 import path from 'node:path'
 import type { Category, FileInfo, Plan, WordList } from '../../shared/types'
 import { BUILT_IN } from '../../shared/planIds'
-import { categoryOf, splitName } from '../../shared/classify'
+import { CATEGORY_LABELS, categoryOf, splitName } from '../../shared/classify'
 import { norm, phrases } from './content'
 import { sameName, type Existing } from './existing'
 import { planBeside, planWith } from './learn'
@@ -214,13 +214,14 @@ export const STANDALONE = new Set([
   'statements'
 ])
 
+const UNSORTED = 'Unsorted Documents'
 const BY_KIND: Record<Exclude<Category, 'other'>, string> = {
   screenshots: 'Screenshots',
   images: 'Photos and Pictures',
-  pdfs: 'Unsorted Documents',
-  documents: 'Unsorted Documents',
-  slides: 'Unsorted Documents',
-  spreadsheets: 'Unsorted Documents',
+  pdfs: UNSORTED,
+  documents: UNSORTED,
+  slides: UNSORTED,
+  spreadsheets: UNSORTED,
   ebooks: 'Books',
   archives: 'Zip Files',
   installers: 'Apps and Installers',
@@ -303,14 +304,19 @@ interface Match {
   name: string
   score: number
   inName: boolean
+  inCourse: boolean
   solid: boolean
 }
 
-function best(lists: WordList[], doc: Doc): Match[] {
+const COURSE_LINE = /\bcourse(?:\s+(?:name|title))?[\s*_]*:[\s*_]*([^\n|]{2,80})/i
+const courseOf = (text: string): string => COURSE_LINE.exec(text.slice(0, 1500))?.[1] ?? ''
+
+function best(lists: WordList[], doc: Doc, course = ''): Match[] {
   const base = splitName(doc.file.name).base
   const name = phrases(norm(base.replace(/(\p{Ll})(\p{Lu})/gu, '$1 $2')))
   const text = phrases(norm(doc.text))
   const opening = phrases(norm(doc.text.slice(0, 60)))
+  const stated = phrases(norm(course))
   const rawName = base.normalize('NFC')
   const rawText = doc.text.normalize('NFC')
   return lists
@@ -318,6 +324,7 @@ function best(lists: WordList[], doc: Doc): Match[] {
       let score = 0
       let inName = false
       let inTitle = false
+      let inCourse = false
       let hits = 0
       const words = new Set([l.name, ...l.keywords].map((w) => w.toLowerCase().trim()))
       for (const w of words) {
@@ -335,13 +342,20 @@ function best(lists: WordList[], doc: Doc): Match[] {
           inTitle = true
           score += length > 1 ? 8 + length : 5
         }
+        if (stated.has(key)) {
+          inTitle = true
+          inCourse = true
+          score += 8 + length
+        }
         if (count) hits++
         score += Math.min(count, length > 1 ? 4 : 8) * (length > 1 ? 1.5 : 0.75)
       }
-      return { name: l.name, score, inName, solid: inTitle || hits > 1, order }
+      return { name: l.name, score, inName, inCourse, solid: inTitle || hits > 1, order }
     })
     .filter((m) => m.score > 0)
-    .sort((a, b) => b.score - a.score || a.order - b.order)
+    .sort(
+      (a, b) => Number(b.inCourse) - Number(a.inCourse) || b.score - a.score || a.order - b.order
+    )
 }
 
 function merged(mine: WordList[], builtIn: WordList[]): WordList[] {
@@ -463,7 +477,7 @@ export function organize(
         unsure: false,
         second: null
       }
-    const matches = best(subjects, doc).filter((m) =>
+    const matches = best(subjects, doc, courseOf(doc.text)).filter((m) =>
       fromFolder.has(m.name) ? m.inName : m.inName || (m.solid && !PICTURES.has(kind))
     )
     const mine = matches.find((m) => fromFolder.has(m.name))
@@ -481,7 +495,12 @@ export function organize(
       byName: !!subject?.inName,
       words: doc.text.replace(/\s/g, '').length >= ENOUGH ? wordsOf(doc.text) : null,
       type: type?.name ?? null,
-      unsure: !!subject && !subject.inName && !!second && first.score < second.score * 1.3,
+      unsure:
+        !!subject &&
+        !subject.inName &&
+        !subject.inCourse &&
+        !!second &&
+        first.score < second.score * 1.3,
       second: second?.name ?? null
     }
   })
@@ -581,7 +600,16 @@ export function organize(
     const home =
       standing ??
       (subject || (type && !COURSE.has(type.toLowerCase())) ? existing?.place(subject, type) : null)
-    const to = path.join(home ?? path.join(base, ...names.map(safeSegment)), file.name)
+    const shelf = !subject && !type && BY_KIND[p.kind as Exclude<Category, 'other'>]
+    const kindHome =
+      shelf && shelf !== UNSORTED ? existing?.kindHome([shelf, CATEGORY_LABELS[p.kind]]) : null
+    const to = path.join(
+      home ??
+        (kindHome
+          ? path.join(kindHome, ...names.slice(1).map(safeSegment))
+          : path.join(base, ...names.map(safeSegment))),
+      file.name
+    )
     if (to.toLowerCase() === file.path.toLowerCase()) {
       plans.set(file.path, { kind: 'none', file, reason: 'Already in the right folder' })
       continue
