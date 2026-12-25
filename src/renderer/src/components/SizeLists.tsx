@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { browse } from '../browsing'
 import type { SizeItem, SizeReport, Suggestion } from '../../../shared/types'
 import { BIN, folderOf, formatBytes, SHOW } from '../lib'
 import { colorOf, effectOf, REASONS, share, type Sort, sorted } from '../sizes'
@@ -77,12 +78,7 @@ export function Biggest({
               </span>
             </span>
             <span className="flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-              <Button
-                size="sm"
-                icon={<OpenIcon />}
-                label={SHOW}
-                onClick={() => void window.api.showInFolder(i.path)}
-              />
+              <Button size="sm" icon={<OpenIcon />} label={SHOW} onClick={() => browse(i.path)} />
               <Button
                 size="sm"
                 icon={<TrashIcon />}
@@ -301,7 +297,7 @@ export function Suggestions({
                               size="sm"
                               icon={<OpenIcon />}
                               label={SHOW}
-                              onClick={() => void window.api.showInFolder(s.path)}
+                              onClick={() => browse(s.path)}
                             />
                           }
                         />

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
+import { pickFolder } from '../browsing'
 import type { Plan } from '../../../shared/types'
 import { BUILT_IN } from '../../../shared/planIds'
 import {
@@ -67,7 +68,7 @@ export default function WaitingList({
     })
   const elsewhere = (p: Plan): Promise<void> =>
     run(async () => {
-      const folder = await window.api.pickFolder()
+      const folder = await pickFolder()
       if (!folder) return
       const { file } = p
       setMoved((m) => ({

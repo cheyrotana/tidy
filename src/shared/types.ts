@@ -106,6 +106,23 @@ export interface FileLook {
   mtimeMs: number
 }
 
+export interface BrowseItem {
+  name: string
+  path: string
+  folder: boolean
+  size: number
+  mtimeMs: number
+}
+
+export interface BrowseLevel {
+  folder: string
+  /** Every folder from the drive down to this one. */
+  trail: string[]
+  /** The file that was asked for. */
+  at: string | null
+  items: BrowseItem[]
+}
+
 export interface DriveProgress {
   stage: 'looking' | 'reading' | 'comparing'
   count: number
@@ -345,7 +362,12 @@ export interface TidyApi {
     ageDays: number,
     rules?: Rule[]
   ): Promise<RuleTestResult>
+  /** The system's own folder window. */
   pickFolder(): Promise<string | null>
+  pickPlaces(): Promise<{ places: string[]; system: boolean }>
+  /** The folder picked in Tidy's own window. */
+  choose(folder: string): Promise<string>
+  makeFolder(parent: string, name: string): Promise<string>
   drives(): Promise<string[]>
   driveSpace(): Promise<DriveSpace[]>
   /** False on a Mac where Tidy may not open every folder. */
@@ -368,7 +390,7 @@ export interface TidyApi {
   /** Bytes the Recycle Bin of this drive still holds. 0 for a folder. */
   binSize(root: string): Promise<number>
   openBin(): Promise<void>
-  sizeMenu(path: string): Promise<'delete' | null>
+  sizeMenu(path: string): Promise<'show' | 'delete' | null>
   exportSizes(name: string, csv: string): Promise<boolean>
   sizeReport(root: string): Promise<SizeReport | null>
   search(query: string): Promise<{
@@ -388,7 +410,8 @@ export interface TidyApi {
   /** The stopped scan gives null. */
   stopScan(which: 'drive' | 'space'): Promise<void>
   look(path: string): Promise<FileLook>
-  /** Opens a folder, or shows a file selected in its folder. */
+  browse(path: string): Promise<BrowseLevel>
+  /** Leaves Tidy: opens a folder, or shows a file selected in its folder. */
   showInFolder(path: string): Promise<void>
   /** The user's standard folders ({downloads}, {pictures}, …) and every template token. */
   knownFolders(): Promise<{

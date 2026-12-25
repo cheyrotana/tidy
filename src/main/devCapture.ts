@@ -728,6 +728,38 @@ export async function endToEnd(
       join(dirname(e2eReport), 'search.png'),
       (await win.webContents.capturePage()).toPNG()
     )
+    check(
+      'press Show in folder',
+      await click(`b.ariaLabel === 'Show in folder'`, `document.querySelector('[role=dialog]')`)
+    )
+    await wait(900)
+    const inFiles = `document.querySelector('[role=dialog][aria-label=Files]')`
+    check(
+      'the folder opens in Tidy with the file selected',
+      await js<boolean>(
+        `/Networking Lab/.test(${inFiles}?.querySelector('[aria-current=true]')?.textContent)`
+      )
+    )
+    writeFileSync(
+      join(dirname(e2eReport), 'browse.png'),
+      (await win.webContents.capturePage()).toPNG()
+    )
+    await click(`b.ariaLabel === 'Up one folder'`, inFiles)
+    await wait(600)
+    check(
+      'up one folder',
+      await js<boolean>(
+        `[...${inFiles}.querySelectorAll('li')].some((l) => l.textContent.startsWith('Lectures'))`
+      )
+    )
+    writeFileSync(
+      join(dirname(e2eReport), 'browse-up.png'),
+      (await win.webContents.capturePage()).toPNG()
+    )
+    win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
+    await wait(400)
+    check('the files close with Esc', await js<boolean>(`!${inFiles}`))
+    await js(`document.querySelector('[role=dialog] input').focus()`)
     win.webContents.sendInputEvent({ type: 'keyDown', keyCode: 'Escape' })
     await wait(400)
     check(
@@ -869,6 +901,44 @@ export async function endToEnd(
         t.slice(0, 600)
       )
     }
+    go('home')
+    await wait(600)
+
+    delete process.env['TIDY_PICK']
+    mkdirSync(join(dl, 'Pick me'), { recursive: true })
+    const picker = `document.querySelector('[role=dialog][aria-label="Choose a folder"]')`
+    await click(`b.ariaLabel === 'Choose a folder…'`)
+    await wait(900)
+    check('the folder window opens in Tidy', await js<boolean>(`!!${picker}`))
+    await click(`b.textContent === 'Downloads'`, picker)
+    await wait(600)
+    writeFileSync(
+      join(dirname(e2eReport), 'pick.png'),
+      (await win.webContents.capturePage()).toPNG()
+    )
+    await click(`b.textContent.startsWith('Pick me')`, picker)
+    await wait(600)
+    await click(`b.ariaLabel === 'New folder'`, picker)
+    await wait(300)
+    await js(
+      `(() => { const el = ${picker}.querySelector('input'); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, 'Made here'); el.dispatchEvent(new Event('input', { bubbles: true })) })()`
+    )
+    await wait(200)
+    writeFileSync(
+      join(dirname(e2eReport), 'pick-new.png'),
+      (await win.webContents.capturePage()).toPNG()
+    )
+    await click(`b.ariaLabel === 'Make the folder'`, picker)
+    await wait(600)
+    check('a new folder is made in it', existsSync(join(dl, 'Pick me', 'Made here')))
+    check('and can be chosen', await click(`b.ariaLabel === 'Choose Made here'`, picker))
+    await wait(900)
+    check(
+      'the chosen folder opens',
+      await js<boolean>(
+        `!${picker} && document.querySelector('main').innerText.includes('Made here')`
+      )
+    )
     go('home')
     await wait(600)
 

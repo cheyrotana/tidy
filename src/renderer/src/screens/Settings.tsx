@@ -1,4 +1,5 @@
 import { useLayoutEffect, useState } from 'react'
+import { pickFolder } from '../browsing'
 import type { Settings, WordList } from '../../../shared/types'
 import { FolderGlyph } from '../components/FileTile'
 import { NextIcon, PlusIcon, TrashIcon } from '../components/icons'
@@ -267,7 +268,7 @@ export default function SettingsScreen(): React.JSX.Element {
   const problem = (p: string): string | undefined =>
     status?.problems.find((x) => x.folder === p)?.error
   const add = async (): Promise<void> => {
-    const chosen = await window.api.pickFolder()
+    const chosen = await pickFolder()
     if (chosen) await turn(chosen, true)
   }
   const usual = known ? [known.downloads, known.desktop, known.documents] : []

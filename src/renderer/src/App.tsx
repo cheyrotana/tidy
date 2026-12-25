@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
 import type { Screen } from '../../shared/ipc'
+import { closeBrowser, pickFolder } from './browsing'
 import Guide from './components/Guide'
 import { errorText, lastSorted, useLive, type GoingBack } from './lib'
 import { isMoving } from './useSorting'
@@ -38,7 +39,7 @@ export default function App(): React.JSX.Element | null {
     document.querySelector('main')?.scrollTo(0, 0)
   }, [screen, folder])
   const sortFolder = async (): Promise<void> => {
-    const picked = await window.api.pickFolder()
+    const picked = await pickFolder()
     if (!picked) return
     setFolder(picked)
     go('folder')
@@ -55,6 +56,7 @@ export default function App(): React.JSX.Element | null {
     const key = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault()
+        closeBrowser()
         setSearching(true)
       }
       const typing = e.target instanceof HTMLElement && e.target.closest('input, textarea, select')
@@ -64,6 +66,7 @@ export default function App(): React.JSX.Element | null {
         void lastSorted()
           .then((last) => {
             if (!last) return setToast({ text: 'Nothing to put back' })
+            closeBrowser()
             setGoingBack(last)
             setScreen('home')
           })
@@ -76,7 +79,11 @@ export default function App(): React.JSX.Element | null {
   const [status] = useLive(() => window.api.status())
 
   useEffect(() => {
-    return window.api.onNavigate((s) => (s === 'search' ? setSearching(true) : go(s as Screen)))
+    return window.api.onNavigate((s) => {
+      closeBrowser()
+      if (s === 'search') setSearching(true)
+      else go(s as Screen)
+    })
   }, [go])
 
   if (setupDone === null) return null

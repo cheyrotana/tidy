@@ -1,4 +1,5 @@
 import { useLayoutEffect, useMemo, useState } from 'react'
+import { browse, pickFolder } from '../browsing'
 import type { FileInfo, Plan } from '../../../shared/types'
 import { FileTile, FolderGlyph } from '../components/FileTile'
 import {
@@ -76,7 +77,7 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
     await lookForSpace(root)
   }
   const choose = async (): Promise<void> => {
-    const root = await window.api.pickFolder()
+    const root = await pickFolder()
     if (root) await look(root)
   }
 
@@ -331,7 +332,7 @@ function ClearOut({ onWorking }: { onWorking: (working: boolean) => void }): Rea
                           size="sm"
                           icon={<OpenIcon />}
                           label={SHOW}
-                          onClick={() => void window.api.showInFolder(i.path)}
+                          onClick={() => browse(i.path)}
                         />
                       </span>
                     }

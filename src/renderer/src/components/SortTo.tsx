@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { pickFolder } from '../browsing'
 import { baseName, driveLabel, isMac, samePath } from '../lib'
 import { DriveGlyph, FolderGlyph } from './FileTile'
 import { PlusIcon, RulesIcon } from './icons'
@@ -57,7 +58,7 @@ export default function SortTo({
         icon={<PlusIcon />}
         label="Choose another folder"
         disabled={disabled}
-        onClick={() => void window.api.pickFolder().then((p) => p && choose(p))}
+        onClick={() => void pickFolder().then((p) => p && choose(p))}
       />
     </div>
   )

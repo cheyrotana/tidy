@@ -10,7 +10,7 @@ export interface LookAt {
   note?: string
 }
 
-function One({ path, note }: LookAt): React.JSX.Element {
+export function One({ path, note }: LookAt): React.JSX.Element {
   const [look, setLook] = useState<FileLook | null>(null)
   const [failed, setFailed] = useState(false)
   useEffect(() => {

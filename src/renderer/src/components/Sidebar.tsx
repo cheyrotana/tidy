@@ -1,3 +1,4 @@
+import { browse } from '../browsing'
 import type { Screen } from '../../../shared/ipc'
 import type { Status } from '../../../shared/types'
 import { baseName, CTRL, isMac, useLive } from '../lib'
@@ -125,7 +126,7 @@ export default function Sidebar({
                   <button
                     type="button"
                     title={s.path}
-                    onClick={() => void window.api.showInFolder(s.path)}
+                    onClick={() => browse(s.path)}
                     className="flex h-9 w-full cursor-pointer items-center gap-[18px] rounded-lg px-4 text-left text-[13.5px] transition-colors hover:bg-panel"
                   >
                     <FolderGlyph size={20} name={s.name} />

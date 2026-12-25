@@ -32,6 +32,7 @@ import type {
 } from '../shared/types'
 import { READABLE, readText, setReader } from './engine/content'
 import { asksFirst, fullAccess } from './engine/access'
+import { browse, makeFolder } from './engine/browse'
 import { countKinds } from './engine/kinds'
 import { effectsOf } from './engine/effects'
 import { BIN, binOn, isMac, onlineOnly } from './engine/platform'
@@ -455,14 +456,13 @@ function registerIpc(tidy: Tidy): void {
   handle(
     CHANNELS.sizeMenu,
     (p: string) =>
-      new Promise<'delete' | null>((done) => {
-        let chosen: 'delete' | null = null
+      new Promise<'show' | 'delete' | null>((done) => {
+        let chosen: 'show' | 'delete' | null = null
         Menu.buildFromTemplate([
-          { label: 'Open', click: () => void shell.openPath(p) },
-          {
-            label: isMac ? 'Show in Finder' : 'Show in folder',
-            click: () => shell.showItemInFolder(p)
-          },
+          ...(statSync(p, { throwIfNoEntry: false })?.isDirectory()
+            ? []
+            : [{ label: 'Open', click: () => void shell.openPath(p) }]),
+          { label: 'Show in folder', click: () => (chosen = 'show') },
           { label: 'Copy path', click: () => clipboard.writeText(p) },
           { type: 'separator' },
           {
@@ -493,6 +493,20 @@ function registerIpc(tidy: Tidy): void {
     else execFile('explorer.exe', ['shell:RecycleBinFolder'], () => {})
   })
   handle(CHANNELS.sizeReport, (root: string) => sizes.report(root))
+  handle(CHANNELS.pickPlaces, async () => ({
+    places: [...(await usualFolders()), ...(await disks())],
+    system: !!sandbox && !!process.env['TIDY_PICK']
+  }))
+  handle(CHANNELS.choose, async (folder: string) => {
+    demoOnly(folder)
+    if (!(await stat(folder)).isDirectory()) throw new Error('That is not a folder.')
+    picked.add(folder)
+    return folder
+  })
+  handle(CHANNELS.makeFolder, (parent: string, name: string) => {
+    demoOnly(parent)
+    return makeFolder(parent, name)
+  })
   handle(CHANNELS.pickFolder, async () => {
     // The end-to-end check cannot click a system dialog.
     if (sandbox && process.env['TIDY_PICK']) {
@@ -506,6 +520,12 @@ function registerIpc(tidy: Tidy): void {
     if (r.canceled) return null
     picked.add(r.filePaths[0])
     return r.filePaths[0]
+  })
+  handle(CHANNELS.browse, async (p: string) => {
+    demoOnly(p)
+    const level = await browse(p)
+    demoOnly(level.folder)
+    return level
   })
   // A folder opens; a file is shown selected in its folder.
   handle(CHANNELS.showInFolder, (p: string) => {

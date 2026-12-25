@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react'
+import { pickFolder } from '../browsing'
 import type { Plan } from '../../../shared/types'
 import type { Screen } from '../../../shared/ipc'
 import { FileTile } from '../components/FileTile'
@@ -94,7 +95,7 @@ export default function DriveSort({
   }, [working, onWorking])
 
   const start = async (): Promise<void> => {
-    const root = await window.api.pickFolder()
+    const root = await pickFolder()
     if (root) await lookThroughDrive(root)
   }
 

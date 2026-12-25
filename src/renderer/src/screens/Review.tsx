@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { pickFolder } from '../browsing'
 import type { Screen } from '../../../shared/ipc'
 import type { ActivityEntry, DriveProgress, Plan } from '../../../shared/types'
 import { BUILT_IN } from '../../../shared/planIds'
@@ -66,7 +67,7 @@ export default function Review({
   const sortTo = kind === 'folder' ? status?.sortTo : into || undefined
   const [plans, setPlans] = useState<Plan[] | null>(null)
   const elsewhere = async (p: Plan): Promise<void> => {
-    const folder = await window.api.pickFolder()
+    const folder = await pickFolder()
     if (!folder || !plans) return
     const to = joinPath(folder, p.file.name)
     const next: Plan = {

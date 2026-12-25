@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SearchHit } from '../../../shared/types'
+import { browse } from '../browsing'
 import { errorText, formatBytes, isMac, SHOW, timeAgo } from '../lib'
 import { FileTile } from './FileTile'
 import Scene from './Scene'
@@ -108,12 +109,7 @@ export default function Search({ onClose }: { onClose: () => void }): React.JSX.
                 )}
               </div>
               <span onClick={(e) => e.stopPropagation()}>
-                <Button
-                  size="sm"
-                  icon={<OpenIcon />}
-                  label={SHOW}
-                  onClick={() => void window.api.showInFolder(h.path)}
-                />
+                <Button size="sm" icon={<OpenIcon />} label={SHOW} onClick={() => browse(h.path)} />
               </span>
             </li>
           ))}

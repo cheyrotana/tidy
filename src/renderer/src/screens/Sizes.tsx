@@ -7,6 +7,7 @@ import type {
   SizeReport,
   Suggestion
 } from '../../../shared/types'
+import { browse, pickFolder } from '../browsing'
 import {
   CheckIcon,
   DownloadIcon,
@@ -374,8 +375,7 @@ export default function Sizes({
     if (i.folder) void load(i.path)
     setSelected(i.path)
   }
-  const open = (i: SizeItem): void =>
-    void (i.folder ? reveal(i.path) : window.api.showInFolder(i.path))
+  const open = (i: SizeItem): void => (i.folder ? void reveal(i.path) : browse(i.path))
   const askDelete = async (i: SizeItem): Promise<void> => {
     setError(null)
     try {
@@ -393,7 +393,9 @@ export default function Sizes({
     setSelected(i.path)
     if (i.folder) void load(i.path)
     try {
-      if ((await window.api.sizeMenu(i.path)) === 'delete') await askDelete(i)
+      const chosen = await window.api.sizeMenu(i.path)
+      if (chosen === 'show') browse(i.path)
+      if (chosen === 'delete') await askDelete(i)
     } catch (e) {
       setError(errorText(e))
     }
@@ -452,7 +454,7 @@ export default function Sizes({
   }
   const scanFolder = async (): Promise<void> => {
     try {
-      const picked = await window.api.pickFolder()
+      const picked = await pickFolder()
       if (picked) scan([picked], !scanning)
     } catch (e) {
       setError(errorText(e))

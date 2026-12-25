@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react'
 import type { ActivityEntry } from '../../../shared/types'
+import { browse } from '../browsing'
 import { files, inside, pathParts, SHOW, useKnown } from '../lib'
 import { sortedTree, type SortedFolder } from '../sortedTree'
 import { FileTile, FolderGlyph } from './FileTile'
@@ -16,12 +17,7 @@ const ROW = 'group flex min-h-10 items-center gap-2.5 rounded-lg px-2 hover:bg-r
 function Show({ path }: { path: string }): React.JSX.Element {
   return (
     <span className="opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100">
-      <Button
-        size="sm"
-        icon={<OpenIcon />}
-        label={SHOW}
-        onClick={() => void window.api.showInFolder(path)}
-      />
+      <Button size="sm" icon={<OpenIcon />} label={SHOW} onClick={() => browse(path)} />
     </span>
   )
 }

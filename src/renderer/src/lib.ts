@@ -25,7 +25,7 @@ const EVERYTHING = 100_000
 
 export const isMac = navigator.userAgent.includes('Mac')
 export const BIN = isMac ? 'Trash' : 'Recycle Bin'
-export const SHOW = isMac ? 'Show in Finder' : 'Show in folder'
+export const SHOW = 'Show in folder'
 export const CTRL = isMac ? '⌘' : 'Ctrl+'
 
 export const joinPath = (folder: string, name: string): string => {

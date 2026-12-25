@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { browse, pickFolder } from '../browsing'
 import type { ActivityEntry, Plan, Status } from '../../../shared/types'
 import type { Screen } from '../../../shared/ipc'
 import { FileTile } from '../components/FileTile'
@@ -112,12 +113,7 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
         <span className="flex shrink-0 gap-1.5">
           {e.kind === 'moved' && (
             <>
-              <Button
-                size="sm"
-                icon={<OpenIcon />}
-                label={SHOW}
-                onClick={() => void window.api.showInFolder(at)}
-              />
+              <Button size="sm" icon={<OpenIcon />} label={SHOW} onClick={() => browse(at)} />
               <Button
                 size="sm"
                 icon={<MoveIcon />}
@@ -125,7 +121,7 @@ function Recent({ e }: { e: ActivityEntry }): React.JSX.Element {
                 label="Put it somewhere else… (Tidy learns)"
                 onClick={() =>
                   void run(async () => {
-                    const folder = await window.api.pickFolder()
+                    const folder = await pickFolder()
                     if (folder) await window.api.refile(e.id, folder)
                   })
                 }
