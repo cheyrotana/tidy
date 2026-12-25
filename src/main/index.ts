@@ -13,6 +13,7 @@ import {
   Tray
 } from 'electron'
 import { existsSync, statSync } from 'original-fs'
+import { execFile } from 'node:child_process'
 import { access, constants, readdir, realpath, stat, statfs, writeFile } from 'node:fs/promises'
 import { basename, dirname, join, resolve, sep } from 'node:path'
 import { electronApp, is, optimizer } from '@electron-toolkit/utils'
@@ -33,12 +34,12 @@ import { READABLE, readText, setReader } from './engine/content'
 import { asksFirst, fullAccess } from './engine/access'
 import { countKinds } from './engine/kinds'
 import { effectsOf } from './engine/effects'
-import { BIN, isMac, onlineOnly } from './engine/platform'
+import { BIN, binOn, isMac, onlineOnly } from './engine/platform'
 import { readerIn } from './engine/reader'
 import startReader from './engine/readWorker?nodeWorker'
 import { recentRecords, runningPrograms } from './engine/records'
 import { whyKeep } from './engine/removable'
-import { Sizes } from './engine/sizes'
+import { measure, Sizes } from './engine/sizes'
 import { stillFits, suggest, type Places } from './engine/suggest'
 import { TEMPLATE_TOKENS, type KnownFolders } from './engine/template'
 import { Tidy } from './engine/tidy'
@@ -422,7 +423,8 @@ function registerIpc(tidy: Tidy): void {
         ? join(sandbox, 'Drive D', 'AppLocal')
         : (windows && process.env['LOCALAPPDATA']) || null,
       roaming: !sandbox && windows ? app.getPath('appData') : null,
-      macHome: !sandbox && isMac ? app.getPath('home') : null
+      macHome: !sandbox && isMac ? app.getPath('home') : null,
+      home: sandbox ? null : app.getPath('home')
     }
   }
   const offered = new Map<string, Suggestion[]>()
@@ -479,6 +481,16 @@ function registerIpc(tidy: Tidy): void {
     if (r.canceled || !r.filePath) return false
     await writeFile(r.filePath, '\ufeff' + csv, 'utf8')
     return true
+  })
+  handle(CHANNELS.binSize, async (root: string) => {
+    demoOnly(root)
+    const bin = binOn(root, app.getPath('home'), !!sandbox)
+    return bin ? (await measure(bin)).size : 0
+  })
+  handle(CHANNELS.openBin, async () => {
+    if (sandbox) return
+    if (isMac) await shell.openPath(join(app.getPath('home'), '.Trash'))
+    else execFile('explorer.exe', ['shell:RecycleBinFolder'], () => {})
   })
   handle(CHANNELS.sizeReport, (root: string) => sizes.report(root))
   handle(CHANNELS.pickFolder, async () => {

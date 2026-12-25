@@ -29,6 +29,8 @@ export const CHANNELS: Record<Invokable, string> = {
   sizeReport: 'tidy:size-report',
   suggestSizes: 'tidy:suggest-sizes',
   removeSuggested: 'tidy:remove-suggested',
+  binSize: 'tidy:bin-size',
+  openBin: 'tidy:open-bin',
   deleteEffects: 'tidy:delete-effects',
   keepReason: 'tidy:keep-reason',
   removeSize: 'tidy:remove-size',

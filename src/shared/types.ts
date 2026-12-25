@@ -365,6 +365,9 @@ export interface TidyApi {
   suggestSizes(root: string): Promise<Suggestion[]>
   /** Only takes paths that suggestSizes gave, and only while they have not changed. */
   removeSuggested(root: string, paths: string[]): Promise<{ gone: string[]; freed: number }>
+  /** Bytes the Recycle Bin of this drive still holds. 0 for a folder. */
+  binSize(root: string): Promise<number>
+  openBin(): Promise<void>
   sizeMenu(path: string): Promise<'delete' | null>
   exportSizes(name: string, csv: string): Promise<boolean>
   sizeReport(root: string): Promise<SizeReport | null>

@@ -123,7 +123,9 @@ export async function capture(win: BrowserWindow, tidy: Tidy): Promise<void> {
     ['backup.zip', 7],
     ['School/slides.pptx', 5],
     ['setup.exe', 3],
-    ['notes.pdf', 1]
+    ['notes.pdf', 1],
+    ['$Recycle.Bin/old cache.bin', 40],
+    ['AppLocal/.dartServer/.analysis-driver/cache.bin', 24]
   ] as const)
     fill(rel, mb)
   await click(`b.textContent === 'Sizes'`)
@@ -131,6 +133,10 @@ export async function capture(win: BrowserWindow, tidy: Tidy): Promise<void> {
   await click(`b.ariaLabel === 'Look inside Drive D'`)
   await wait(1200)
   await shot('5t-sizes')
+  await click(`(b.ariaLabel || b.textContent).trim() === 'Biggest files'`)
+  await wait(1500)
+  await click(`b.textContent.includes('App caches')`)
+  await shot('5u-delete')
   process.env['TIDY_PICK'] = join(captureDir, 'not-there')
   go('drive')
   await wait(300)
@@ -767,6 +773,8 @@ export async function endToEnd(
     const disk = join(dirname(dirname(dl)), 'Drive D')
     mkdirSync(join(disk, 'Films', 'Old'), { recursive: true })
     writeFileSync(join(disk, 'Films', 'Old', 'long film.mp4'), Buffer.alloc(6 << 20, 1))
+    mkdirSync(join(disk, '$Recycle.Bin'), { recursive: true })
+    writeFileSync(join(disk, '$Recycle.Bin', 'thrown.bin'), Buffer.alloc(9 << 20, 1))
     go('home')
     await wait(600)
     go('space')
@@ -782,6 +790,9 @@ export async function endToEnd(
     await click(`b.ariaLabel === 'Look inside Old'`)
     await wait(600)
     check('folders open down to the file', (await text()).includes('long film.mp4, 6.0 MB'))
+    await click(`(b.ariaLabel || b.textContent).trim() === 'Biggest files'`)
+    await wait(1200)
+    check('what is still in the bin is shown', /Still in the .*9\.0 MB/s.test(await text()))
     const other = join(dirname(disk), 'Drive E')
     for (let d = 0; d < 150; d++) {
       mkdirSync(join(other, 'Many', `${d}`), { recursive: true })

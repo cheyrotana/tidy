@@ -14,6 +14,12 @@ export const onlineOnly = (st: { size: number; blocks: number }): boolean =>
 export const isDrive = (folder: string): boolean =>
   path.dirname(folder) === folder || (isMac && /^\/volumes\/[^/]+\/?$/i.test(folder))
 
+/** Where a drive keeps what was thrown away: it still takes space there. */
+export function binOn(root: string, home: string, demo = false, mac = isMac): string | null {
+  if (mac) return root === '/' ? path.join(home, '.Trash') : null
+  return demo || isDrive(root) ? path.join(root, '$Recycle.Bin') : null
+}
+
 // A Mac lists the same files twice: /Users is also /System/Volumes/Data/Users. Other drives show
 // up under /Volumes, and the rest here is not on the disk at all.
 const NOT_ON_MAC_DISK = /^\/(volumes|system\/volumes|dev|net|home|\.vol|\.nofollow|\.resolve)$/i

@@ -77,8 +77,8 @@ it('says which app is open, without the records of Windows', async () => {
 
 it('finds the caches of a Mac', async () => {
   put('Library/Caches/Google/Chrome/Default/Cache/x')
-  const found = await knownCaches({ local: null, roaming: null, macHome: root })
+  const found = await knownCaches({ local: null, roaming: null, macHome: root, home: root })
   expect(found.map((c) => c.name)).toEqual(
-    expect.arrayContaining(['Homebrew cache', 'Chrome cache', 'Xcode build files'])
+    expect.arrayContaining(['Homebrew cache', 'Chrome cache', 'Xcode build files', 'Gradle cache'])
   )
 })

@@ -273,6 +273,7 @@ export default function Sizes({
   const [offers, setOffers] = useState<{ level: SizeLevel; list: Suggestion[] } | null>(null)
   const [ticked, setTicked] = useState<Set<string>>(new Set())
   const [freed, setFreed] = useState<{ bytes: number; stayed: number } | null>(null)
+  const [binned, setBinned] = useState(0)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
@@ -286,6 +287,7 @@ export default function Sizes({
     setView('folders')
     setOffers(null)
     setFreed(null)
+    setBinned(0)
   }
   if (awaited && !queue.includes(awaited)) {
     setAwaited(null)
@@ -303,6 +305,21 @@ export default function Sizes({
       alive = false
     }
   }, [root, level])
+  useEffect(() => {
+    if (view !== 'files' || !root) return
+    let alive = true
+    const ask = (): void =>
+      void window.api.binSize(root).then(
+        (size) => alive && setBinned(size >= 1024 * 1024 ? size : 0),
+        () => alive && setBinned(0)
+      )
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', ask)
+    }
+  }, [view, root, level])
   const wanted = view === 'files' && level && offers?.level !== level ? level : null
   useEffect(() => {
     if (!wanted) return
@@ -605,6 +622,7 @@ export default function Sizes({
               list={offers?.level === level ? offers.list : null}
               on={ticked}
               freed={freed}
+              binned={binned}
               onTick={(paths, v) =>
                 setTicked((t) => {
                   const next = new Set(t)

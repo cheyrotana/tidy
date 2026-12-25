@@ -173,11 +173,14 @@ export function Suggestions({
   list,
   on,
   freed,
+  binned,
   onTick,
   onDelete
 }: {
   list: Suggestion[] | null
   freed: { bytes: number; stayed: number } | null
+  /** What the Recycle Bin of this drive still holds. */
+  binned: number
   on: Set<string>
   onTick: (paths: string[], v: boolean) => void
   onDelete: (list: Suggestion[]) => void
@@ -185,7 +188,7 @@ export function Suggestions({
   const [sort, setSort] = useState<Sort<FileColumn>>({ by: 'size', down: true })
   const [open, setOpen] = useState<Suggestion['why'] | null>(null)
   const [show, setShow] = useState(10)
-  if (list && !list.length && !freed) return null
+  if (list && !list.length && !freed && !binned) return null
   const chosen = list?.filter((s) => on.has(s.path)) ?? []
   return (
     <Panel className="shrink-0">
@@ -310,6 +313,20 @@ export function Suggestions({
             </div>
           )
         })}
+      {!!binned && (
+        <div className="flex items-center gap-4 border-t border-line py-2 pr-3 pl-4">
+          <span className="min-w-0 flex-1 truncate text-[14.5px] font-semibold">
+            Still in the {BIN}
+          </span>
+          <b className="text-right text-[14.5px] tabular-nums">{formatBytes(binned)}</b>
+          <Button
+            size="sm"
+            icon={<OpenIcon />}
+            label={`Open the ${BIN}`}
+            onClick={() => void window.api.openBin()}
+          />
+        </div>
+      )}
     </Panel>
   )
 }

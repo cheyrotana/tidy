@@ -70,7 +70,8 @@ beforeEach(() => {
     temp: path.join(D, 'T'),
     local: path.join(D, 'Local'),
     roaming: path.join(D, 'Roaming'),
-    macHome: null
+    macHome: null,
+    home: at('')
   }
 })
 afterEach(() => rmSync(D, { recursive: true, force: true }))
@@ -182,6 +183,20 @@ describe.skipIf(process.platform !== 'win32')('what can be deleted to free up sp
     put(`${chrome}/lockfile`)
     expect(await stillFits(offer)).toBe(false)
     expect(await found(0)).toEqual({ 'Local/pip/Cache': 'cache' })
+  })
+
+  it('offers the caches of Gradle, Dart and NVIDIA, and nothing next to them', async () => {
+    put('me/.gradle/caches/8.13/transforms/a.jar', 21 * MB)
+    put('me/.gradle/gradle.properties', 21 * MB)
+    put('Local/.dartServer/.analysis-driver/a', 21 * MB)
+    put('Local/.dartServer/.prompts/a', 21 * MB)
+    put('LocalLow/NVIDIA/PerDriverVersion/DXCache/a.nvph', 21 * MB)
+    put('LocalLow/Some Game/save.dat', 21 * MB)
+    expect(await found(0)).toEqual({
+      'me/.gradle/caches': 'cache',
+      'Local/.dartServer/.analysis-driver': 'cache',
+      'LocalLow/NVIDIA/PerDriverVersion/DXCache': 'cache'
+    })
   })
 
   it('leaves a temp folder that was used again', async () => {

@@ -7,6 +7,8 @@ export interface AppData {
   roaming: string | null
   /** The user folder on a Mac, or null on Windows. */
   macHome: string | null
+  /** The user folder on any system. */
+  home: string | null
 }
 
 export interface Cache {
@@ -29,6 +31,9 @@ const LOCAL = [
   ['Electron', 'electron/Cache'],
   ['Electron Builder', 'electron-builder/Cache']
 ]
+
+const NVIDIA = ['NVIDIA/DXCache', '../LocalLow/NVIDIA/PerDriverVersion/DXCache']
+const DART = '.dartServer/.analysis-driver'
 
 const MAC = [
   ['pip', 'Library/Caches/pip'],
@@ -83,8 +88,21 @@ async function macCaches(home: string): Promise<Cache[]> {
 
 // Only folders the app itself fills again when it needs them. Never add one that holds
 // sign-ins, settings, offline data, or packages that projects link to (pnpm, uv, NuGet).
-export async function knownCaches({ local, roaming, macHome }: AppData): Promise<Cache[]> {
+export async function knownCaches({ local, roaming, macHome, home }: AppData): Promise<Cache[]> {
   const out: Cache[] = macHome ? await macCaches(macHome) : []
+  if (home)
+    out.push({
+      name: 'Gradle cache',
+      path: path.join(home, '.gradle', 'caches'),
+      effect: 'The next Android or Java build is slower and needs internet'
+    })
+  const dart = macHome ?? local
+  if (dart)
+    out.push({
+      name: 'Dart and Flutter code analysis',
+      path: path.join(dart, DART),
+      effect: 'Your editor reads Flutter projects from the start again'
+    })
   if (local) {
     for (const [name, rel] of LOCAL)
       out.push({
@@ -105,6 +123,13 @@ export async function knownCaches({ local, roaming, macHome }: AppData): Promise
           })
     }
   }
+  if (local)
+    for (const rel of NVIDIA)
+      out.push({
+        name: 'NVIDIA graphics cache',
+        path: path.join(local, rel),
+        effect: 'Games can stutter the first time'
+      })
   if (roaming)
     out.push({
       name: 'VS Code extension downloads',

@@ -3,7 +3,7 @@ import os from 'node:os'
 import plain from 'original-fs'
 import path from 'node:path'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { elsewhere } from './platform'
+import { binOn, elsewhere } from './platform'
 import { onDisk, Sizes } from './sizes'
 
 const KB = 1024
@@ -164,4 +164,10 @@ describe('sizes', () => {
     expect(crowd?.items).toHaveLength(60)
     expect(crowd?.rest).toEqual({ size: 160 * KB, length: 160 * KB, files: 10 })
   })
+})
+
+it('knows which bin belongs to a drive, and that a folder has none', () => {
+  expect(binOn('/', '/Users/me', false, true)).toBe(path.join('/Users/me', '.Trash'))
+  expect(binOn('/Volumes/Stick', '/Users/me', false, true)).toBeNull()
+  expect(binOn(path.join(D, 'Films'), 'home', false, false)).toBeNull()
 })
